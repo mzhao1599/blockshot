@@ -1,0 +1,49 @@
+# Server-console commands for the real-game test. For each case it places the build 5 ways (console with no
+# player = facing north, and as a marker entity facing n/s/e/w through the pack's own dispatcher), then checks
+# every expected block with `execute if block`. Expected spots come from the spec, not from the exporter:
+# front toward the facing, image left on the left, 2 blocks ahead, centred, bottom at the feet.
+# usage: python game_cmds.py <outdir> <case>... > cmds.txt ; prints "EXPECT <n>" to stderr
+import json, sys
+
+GAP, Y = 2, -60  # superflat: grass top at -61, feet at -60
+FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0, 1), -90), 'w': ((-1, 0), (0, -1), 90)}
+d, cases = sys.argv[1], sys.argv[2:]
+out, expect = ['scoreboard objectives add bs dummy', 'scoreboard players set ok bs 0', 'scoreboard players set bad bs 0'], 0
+load, place, check = [], [], []
+for ci, case in enumerate(cases):
+    exp = json.load(open(f'{d}/{case}.json')); sx, sy, sz = exp['size']; slug = exp['slug']
+    for si, spot in enumerate(['console', 'n', 's', 'e', 'w']):
+        X, Z = si * 200, ci * 400
+        fc = 'n' if spot == 'console' else spot
+        (fx, fz), (rx, rz), yaw = FACE[fc]
+        want = {}
+        for x, y, z, jn, bn, jp, bp in exp['vox']:
+            fwd, lat = GAP + (sz - 1 - z), x - sx // 2
+            if 'axis' in jp and fc in 'ew':  # /place turns x/z axes a quarter turn
+                jp = {**jp, 'axis': {'x': 'z', 'z': 'x'}.get(jp['axis'], jp['axis'])}
+            props = ','.join(f'{k}={v}' for k, v in jp.items())
+            want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = jn + (f'[{props}]' if props else '')
+        xs = [p[0] for p in want]; zs = [p[2] for p in want]
+        x0, x1, z0, z1 = min(xs) - 16, max(xs) + 16, min(zs) - 16, max(zs) + 16
+        load.append(f'forceload add {x0} {z0} {x1} {z1}')
+        if exp['clearAir']:  # box full of stone first, so written air must clear it
+            corners = [(X + fx * (GAP + a) + rx * (b - sx // 2), Z + fz * (GAP + a) + rz * (b - sx // 2)) for a in (0, sz - 1) for b in (0, sx - 1)]
+            bx0, bx1 = min(c[0] for c in corners), max(c[0] for c in corners); bz0, bz1 = min(c[1] for c in corners), max(c[1] for c in corners)
+            place.append(f'fill {bx0} {Y} {bz0} {bx1} {Y + sy - 1} {bz1} minecraft:stone')
+            for x in range(bx0, bx1 + 1):
+                for z in range(bz0, bz1 + 1):
+                    for y in range(Y, Y + sy):
+                        want.setdefault((x, y, z), 'minecraft:air')
+        if spot == 'console':
+            place.append(f'execute positioned {X} {Y} {Z} run function blockshot:{slug}')
+        else:
+            place.append(f'summon minecraft:marker {X} {Y} {Z} {{Tags:["bs_t"],Rotation:[{yaw}f,0f]}}')
+            place.append(f'execute as @e[type=minecraft:marker,tag=bs_t] at @s run function blockshot:{slug}')
+            place.append('kill @e[type=minecraft:marker,tag=bs_t]')
+        for (x, y, z), name in want.items():
+            check.append(f'execute if block {x} {y} {z} {name} run scoreboard players add ok bs 1')
+            check.append(f'execute unless block {x} {y} {z} {name} run say BSFAIL {case} {spot} {x} {y} {z} {name}')
+        expect += len(want)
+# forceloaded chunks load over the next ticks: the shell pauses at each #WAIT
+print('\n'.join(out + load)); print('#WAIT'); print('\n'.join(place)); print('#WAIT'); print('\n'.join(check + ['scoreboard players get ok bs', 'say BSDONE']))
+print(f'EXPECT {expect}', file=sys.stderr)

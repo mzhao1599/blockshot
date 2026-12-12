@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Real-game proof for the Java datapack on a vanilla server (no mods).
+# Builds the test exports, makes a fresh superflat world with the datapacks, starts the server,
+# /reloads, places each build 5 ways (console + marker entities facing n/s/e/w) and checks every block
+# with `execute if block`. Prints GAME PASS or GAME FAIL and exits 0/1.
+#
+# Starting a server accepts Mojang's EULA, so this refuses to run unless ACCEPT_EULA=1 is set by someone
+# allowed to accept it.
+# usage: ACCEPT_EULA=1 [JAVA=java] [JAR=server.jar] [PORT=25590] [PY=python3] test/game-java.sh [workdir]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+JAVA=${JAVA:-java}
+JAR=${JAR:-$HOME/.claude/orchestrator-state/blockshot/rig/server.jar}
+PORT=${PORT:-25590}
+PY=${PY:-python3}
+W=${1:-test-out/game-java}
+CASES="wide air small states"
+
+[ "${ACCEPT_EULA:-}" = 1 ] || { echo "refusing: set ACCEPT_EULA=1 only once the EULA has been accepted by its owner"; exit 2; }
+"$JAVA" -version >/dev/null 2>&1 || { echo "no java at $JAVA"; exit 2; }
+[ -f "$JAR" ] || { echo "no server jar at $JAR"; exit 2; }
+
+rm -rf "$W"; mkdir -p "$W/world/datapacks"
+node test/make-game.mjs "$W/exports" >/dev/null
+for c in $CASES; do cp "$W/exports/$c.datapack.zip" "$W/world/datapacks/bs_$c.zip"; done
+"$PY" test/game_cmds.py "$W/exports" $CASES > "$W/cmds.txt" 2> "$W/expect.txt"
+EXPECT=$(awk '{print $2}' "$W/expect.txt")
+
+cp "$JAR" "$W/server.jar"
+echo "eula=true" > "$W/eula.txt"
+cat > "$W/server.properties" <<EOF
+level-name=world
+level-type=minecraft\:flat
+generate-structures=false
+online-mode=false
+server-port=$PORT
+spawn-protection=0
+view-distance=3
+simulation-distance=3
+max-players=1
+sync-chunk-writes=false
+EOF
+
+mkfifo "$W/in"
+( cd "$W" && exec "$JAVA" -Xmx2G -jar server.jar nogui < in > log.txt 2>&1 ) &
+PID=$!
+exec 3> "$W/in"
+cleanup() { rc=$?; [ $rc = 0 ] || echo "GAME FAIL (exit $rc)"; echo stop >&3 2>/dev/null || true; for _ in $(seq 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true; exec 3>&- || true; }
+trap cleanup EXIT
+
+wait_for() { # pattern, seconds
+  for _ in $(seq "$2"); do grep -q "$1" "$W/log.txt" 2>/dev/null && return 0; kill -0 $PID 2>/dev/null || { echo "server died"; tail -30 "$W/log.txt"; return 1; }; sleep 1; done
+  echo "timeout waiting for $1"; tail -30 "$W/log.txt"; return 1
+}
+wait_for 'Done (' 600
+
+# the user's flow: packs sit in the world's datapacks folder, then /reload
+echo "reload" >&3
+for c in $CASES; do echo "datapack enable \"file/bs_$c.zip\"" >&3; done
+echo "datapack list enabled" >&3
+sleep 5
+
+# feed commands, pausing at each #WAIT so forceloaded chunks are ready before /place
+while IFS= read -r line; do
+  if [ "$line" = "#WAIT" ]; then sleep 10; else printf '%s\n' "$line" >&3; fi
+done < "$W/cmds.txt"
+wait_for 'BSDONE' 900
+
+OK=$(grep -o 'ok has [0-9]* \[bs\]' "$W/log.txt" | tail -1 | awk '{print $3}' || true)
+BAD=$(grep -c 'BSFAIL' "$W/log.txt" || true)
+PACKERR=$(grep -iE "failed to (load|parse)|couldn't load|unknown function|incompatible|error.*(blockshot|bs_)" "$W/log.txt" | grep -v BSFAIL || true)
+echo "packs: $(grep -o 'There are [0-9]* data pack.*' "$W/log.txt" | tail -1)"
+echo "checks: ok=$OK expected=$EXPECT failures=$BAD"
+[ -n "$PACKERR" ] && { echo "pack errors:"; echo "$PACKERR" | head -20; }
+grep 'BSFAIL' "$W/log.txt" | head -10 || true
+if [ "${OK:-0}" = "$EXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ]; then echo "GAME PASS"; else exit 1; fi
