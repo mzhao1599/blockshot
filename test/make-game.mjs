@@ -4,7 +4,8 @@ import { BLOCKS } from '../core.js';
 import { exportDatapack, datapackInfo } from '../export-java.js';
 import { exportMcpack, exportMcstructure } from '../export-bedrock.js';
 import { javaName, bedrockName, buildSlug } from '../export-common.js';
-import { writeFileSync, mkdirSync } from 'fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'fs';
+import { matchBlocks, voxelize } from '../core.js';
 
 const out = process.argv[2];
 let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
@@ -32,7 +33,23 @@ const cases = {
   tall: [model(3, 300, 2, 0.6, any), {}],                            // > 256 on y
   air: [model(20, 10, 60, 0.3, any), { name: 'air', clearAir: true }], // > 48 on z, air written (game test)
   states: [model(50, 6, 4, 0.5, () => quartz.i), { name: 'pillars' }],
+  palette: [row(BLOCKS.map(b => b.i)), { name: 'every block' }],   // one of EVERY palette block: checks each id
 };
+// a 1-high, 1-deep row of the given blocks, x = position in the list
+function row(ids) {
+  const grid = Int16Array.from(ids), counts = new Map();
+  for (const b of grid) counts.set(b, (counts.get(b) || 0) + 1);
+  return { sx: grid.length, sy: 1, sz: 1, grid, total: grid.length, counts };
+}
+// optional real photo: BS_PHOTO=<raw rgba file>:<w>:<h> (e.g. from ffmpeg -f rawvideo -pix_fmt rgba), 'all' palette,
+// flat-ish depth from brightness so the build has some relief
+if (process.env.BS_PHOTO) {
+  const [f, w, h] = process.env.BS_PHOTO.split(':'), W = +w, H = +h, rgba = new Uint8ClampedArray(readFileSync(f));
+  const keep = new Uint8Array(W * H).fill(1), depth = new Float32Array(W * H);
+  for (let p = 0; p < W * H; p++) depth[p] = (rgba[p * 4] + rgba[p * 4 + 1] + rgba[p * 4 + 2]) / 765;
+  const blocks = matchBlocks(rgba, keep, W, H, 'all', 1);
+  cases.photo = [voxelize({ blocks, depth, w: W, h: H, maxDepth: 3, cutoff: 0, solid: false }), { name: 'photo' }];
+}
 
 mkdirSync(out, { recursive: true });
 const summary = {};

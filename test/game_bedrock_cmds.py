@@ -1,0 +1,79 @@
+# Bedrock Dedicated Server commands for the real-game test of the .mcpack exports.
+# For each case it loads the build 5 ways (console with no player = facing north, and as an armor stand facing
+# n/s/e/w through the pack's own function), then checks every expected block. Expected spots come from the spec,
+# not from the exporter: front toward the facing, image left on the left, 2 blocks ahead, centred, feet level.
+# The checks live in a test behavior pack (functions run a whole file in one tick; console commands run one per
+# tick): each block adds 1 to ok:<case>:<spot> or sets a fake player F:<case>:<spot>:x,y,z.
+# The palette case (one of every palette block) is also checked with console /testforblock, so a wrong id shows
+# up by name in the log.
+# usage: python game_bedrock_cmds.py <exports dir> <check pack dir> <case>... > cmds.txt ; prints "EXPECT <case> <spot> <n>" to stderr
+import json, os, sys
+
+GAP, Y = 2, -60  # Bedrock superflat: grass top at -61, feet at -60
+# facing: forward (x,z), right (x,z), yaw
+FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0, 1), -90), 'w': ((-1, 0), (0, -1), 90)}
+SPOTS = ['console', 'n', 's', 'e', 'w']
+LINES_PER_FILE = 4000
+d, pack, cases = sys.argv[1], sys.argv[2], sys.argv[3:]
+
+def states(bp):
+    # the states case injects made-up states (test_*) to prove pass-through; the game drops them, so don't test them
+    bp = {k: v for k, v in bp.items() if not k.startswith('test_')}
+    if not bp: return ''
+    f = lambda v: ('true' if v else 'false') if isinstance(v, bool) else str(v) if isinstance(v, int) else f'"{v}"'
+    return ' [' + ','.join(f'"{k}"={f(v)}' for k, v in bp.items()) + ']'
+
+os.makedirs(f'{pack}/functions/bscheck', exist_ok=True)
+json.dump({'format_version': 2,
+           'header': {'name': 'Blockshot test checks', 'description': 'test only', 'uuid': '6b1f2a52-9d8e-4b4f-8f0e-3c1d6a7b0001',
+                      'version': [1, 0, 0], 'min_engine_version': [1, 21, 0]},
+           'modules': [{'type': 'data', 'uuid': '6b1f2a52-9d8e-4b4f-8f0e-3c1d6a7b0002', 'version': [1, 0, 0]}]},
+          open(f'{pack}/manifest.json', 'w'), indent=2)
+
+out = ['scoreboard objectives add bs dummy', 'gamerule maxcommandchainlength 1000000', 'gamerule domobspawning false']
+for ci, case in enumerate(cases):
+    exp = json.load(open(f'{d}/{case}.json')); sx, sy, sz = exp['size']; slug = exp['slug']
+    area, prep, place, check = [], [], [], []
+    for si, spot in enumerate(SPOTS):
+        X, Z = si * 300, ci * 300
+        fc = 'n' if spot == 'console' else spot
+        (fx, fz), (rx, rz), yaw = FACE[fc]
+        want = {}
+        for x, y, z, jn, bn, jp, bp in exp['vox']:
+            fwd, lat = GAP + (sz - 1 - z), x - sx // 2
+            if bp.get('pillar_axis') in ('x', 'z') and fc in 'ew':  # a log on its side turns with the build
+                bp = {**bp, 'pillar_axis': {'x': 'z', 'z': 'x'}[bp['pillar_axis']]}
+            want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = bn + states(bp)
+        xs = [p[0] for p in want] + [X]; zs = [p[2] for p in want] + [Z]
+        area.append(f'tickingarea add {min(xs) - 2} {Y} {min(zs) - 2} {max(xs) + 2} {Y} {max(zs) + 2} bs{si}')
+        if exp['clearAir']:  # box full of stone first, so written air must clear it
+            corners = [(X + fx * (GAP + a) + rx * (b - sx // 2), Z + fz * (GAP + a) + rz * (b - sx // 2)) for a in (0, sz - 1) for b in (0, sx - 1)]
+            bx0, bx1 = min(c[0] for c in corners), max(c[0] for c in corners); bz0, bz1 = min(c[1] for c in corners), max(c[1] for c in corners)
+            prep.append(f'fill {bx0} {Y} {bz0} {bx1} {Y + sy - 1} {bz1} minecraft:stone')
+            for x in range(bx0, bx1 + 1):
+                for z in range(bz0, bz1 + 1):
+                    for y in range(Y, Y + sy):
+                        want.setdefault((x, y, z), 'minecraft:air')
+        if spot == 'console':
+            place.append(f'execute positioned {X} {Y} {Z} run function blockshot/{slug}')
+        else:
+            prep.append(f'summon armor_stand {X} {Y} {Z} {yaw} 0 minecraft:entity_spawned bs_{spot}')
+            place.append(f'execute as @e[type=armor_stand,name=bs_{spot}] run tp @s {X} {Y} {Z} {yaw} 0')
+            place.append(f'execute as @e[type=armor_stand,name=bs_{spot}] at @s run function blockshot/{slug}')
+            place.append(f'kill @e[type=armor_stand,name=bs_{spot}]')
+        lines = []
+        for (x, y, z), name in want.items():
+            lines.append(f'execute if block {x} {y} {z} {name} run scoreboard players add "ok:{case}:{spot}" bs 1')
+            lines.append(f'execute unless block {x} {y} {z} {name} run scoreboard players set "F:{case}:{spot}:{x},{y},{z}" bs 1')
+        for k in range(0, len(lines), LINES_PER_FILE):
+            fn = f'{case}_{spot}_{k // LINES_PER_FILE}'
+            open(f'{pack}/functions/bscheck/{fn}.mcfunction', 'w').write('\n'.join(lines[k:k + LINES_PER_FILE]) + '\n')
+            check.append(f'function bscheck/{fn}')
+        check.append(f'scoreboard players add "ok:{case}:{spot}" bs 0')
+        if case == 'palette' and spot == 'console':
+            check += [f'testforblock {x} {y} {z} {name}' for (x, y, z), name in want.items()]
+        print(f'EXPECT {case} {spot} {len(want)}', file=sys.stderr)
+    out += [f'# case {case}'] + area + ['#WAIT 10'] + prep + ['#WAIT 3'] + place + ['#WAIT 5'] + check
+    out += [f'tickingarea remove bs{si}' for si in range(len(SPOTS))] + ['kill @e[type=armor_stand]']
+out += ['scoreboard players list *', 'scoreboard players list', 'scoreboard players set BSDONE bs 1']
+print('\n'.join(out))
