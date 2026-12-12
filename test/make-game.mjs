@@ -23,7 +23,8 @@ function model(sx, sy, sz, fill, pick) {
 const any = () => Math.floor(rnd() * BLOCKS.length);
 
 // a block carrying the W1 fields (bedrock id + states), to prove both are passed through
-const quartz = BLOCKS.find(b => b.id === 'quartz_block');
+// (deepslate really has axis on Java / pillar_axis on Bedrock, so the game test checks it too)
+const quartz = BLOCKS.find(b => b.id === 'deepslate');
 const cases = {
   small: [model(7, 5, 5, 0.5, any), {}],
   wide: [model(97, 30, 5, 0.3, any), { name: 'Wide Dog!' }],        // > 48 and > 64 on x
@@ -36,7 +37,7 @@ const cases = {
 mkdirSync(out, { recursive: true });
 const summary = {};
 for (const [key, [m, opts]] of Object.entries(cases)) {
-  if (key === 'states') { quartz.bedrock = 'minecraft:quartz_pillar_test'; quartz.states = { java: { axis: 'y' }, bedrock: { pillar_axis: 'y', lit: true, n: 3 } }; }
+  if (key === 'states') { quartz.bedrock = 'minecraft:deepslate'; quartz.states = { java: { axis: 'x' }, bedrock: { pillar_axis: 'x', test_bool: true, test_int: 3 } }; }
   const vox = [];
   for (let y = 0; y < m.sy; y++) for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
     const b = m.grid[(y * m.sz + z) * m.sx + x];

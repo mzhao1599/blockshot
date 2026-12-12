@@ -14,7 +14,7 @@ JAR=${JAR:-$HOME/.claude/orchestrator-state/blockshot/rig/server.jar}
 PORT=${PORT:-25590}
 PY=${PY:-python3}
 W=${1:-test-out/game-java}
-CASES="wide air small"
+CASES="wide air small states"
 
 [ "${ACCEPT_EULA:-}" = 1 ] || { echo "refusing: set ACCEPT_EULA=1 only once the EULA has been accepted by its owner"; exit 2; }
 "$JAVA" -version >/dev/null 2>&1 || { echo "no java at $JAVA"; exit 2; }
@@ -45,7 +45,7 @@ mkfifo "$W/in"
 ( cd "$W" && exec "$JAVA" -Xmx2G -jar server.jar nogui < in > log.txt 2>&1 ) &
 PID=$!
 exec 3> "$W/in"
-cleanup() { echo stop >&3 2>/dev/null || true; for _ in $(seq 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true; exec 3>&- || true; }
+cleanup() { rc=$?; [ $rc = 0 ] || echo "GAME FAIL (exit $rc)"; echo stop >&3 2>/dev/null || true; for _ in $(seq 60); do kill -0 $PID 2>/dev/null || break; sleep 1; done; kill $PID 2>/dev/null || true; exec 3>&- || true; }
 trap cleanup EXIT
 
 wait_for() { # pattern, seconds
@@ -66,11 +66,11 @@ while IFS= read -r line; do
 done < "$W/cmds.txt"
 wait_for 'BSDONE' 900
 
-OK=$(grep -o 'ok has [0-9]* \[bs\]' "$W/log.txt" | tail -1 | awk '{print $3}')
+OK=$(grep -o 'ok has [0-9]* \[bs\]' "$W/log.txt" | tail -1 | awk '{print $3}' || true)
 BAD=$(grep -c 'BSFAIL' "$W/log.txt" || true)
 PACKERR=$(grep -iE "failed to (load|parse)|couldn't load|unknown function|incompatible|error.*(blockshot|bs_)" "$W/log.txt" | grep -v BSFAIL || true)
 echo "packs: $(grep -o 'There are [0-9]* data pack.*' "$W/log.txt" | tail -1)"
 echo "checks: ok=$OK expected=$EXPECT failures=$BAD"
 [ -n "$PACKERR" ] && { echo "pack errors:"; echo "$PACKERR" | head -20; }
 grep 'BSFAIL' "$W/log.txt" | head -10 || true
-if [ "${OK:-0}" = "$EXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ]; then echo "GAME PASS"; else echo "GAME FAIL"; exit 1; fi
+if [ "${OK:-0}" = "$EXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ]; then echo "GAME PASS"; else exit 1; fi

@@ -17,9 +17,12 @@ for ci, case in enumerate(cases):
         fc = 'n' if spot == 'console' else spot
         (fx, fz), (rx, rz), yaw = FACE[fc]
         want = {}
-        for x, y, z, jn, *_ in exp['vox']:
+        for x, y, z, jn, bn, jp, bp in exp['vox']:
             fwd, lat = GAP + (sz - 1 - z), x - sx // 2
-            want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = jn
+            if 'axis' in jp and fc in 'ew':  # /place turns x/z axes a quarter turn
+                jp = {**jp, 'axis': {'x': 'z', 'z': 'x'}.get(jp['axis'], jp['axis'])}
+            props = ','.join(f'{k}={v}' for k, v in jp.items())
+            want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = jn + (f'[{props}]' if props else '')
         xs = [p[0] for p in want]; zs = [p[2] for p in want]
         x0, x1, z0, z1 = min(xs) - 16, max(xs) + 16, min(zs) - 16, max(zs) + 16
         load.append(f'forceload add {x0} {z0} {x1} {z1}')

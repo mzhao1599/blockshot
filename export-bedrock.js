@@ -63,7 +63,9 @@ export function facingModel(m, fc) {
 
 export async function exportMcpack(m, { name = 'build', clearAir = false } = {}) {
   const slug = buildSlug(m, name), used = usedBlocks(m);
-  const uuid = () => crypto.randomUUID(); // fresh every export, or the game refuses a re-import
+  // fresh every export, or the game refuses a re-import (getRandomValues also works on plain-http pages)
+  const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+    const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
   const manifest = {
     format_version: 2,
     header: { name: `Blockshot: ${name}`, description: `Photo build ${m.sx}x${m.sy}x${m.sz}. Type /function blockshot/${slug}`,
