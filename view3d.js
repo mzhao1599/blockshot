@@ -1,0 +1,137 @@
+// The 3D preview: three.js scene, camera framing, layer clipping, capture for sharing.
+// API (see MODULES.md): createView(el) -> { setModel, setLayer, frame, capture, stream, onFrame, renderer }.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { BLOCKS } from './core.js';
+import { meshModel, capFaces, shadeTable } from './mesh.js';
+
+const table = shadeTable(BLOCKS);
+
+function geometry(o) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(o.pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(o.col, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(o.uv, 2));
+  g.setIndex(new THREE.BufferAttribute(o.idx, 1));
+  return g;
+}
+
+export function createView(el) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  el.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 5000);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+
+  // the same 16x16 light noise on every block face, like a texture
+  const d = new Uint8Array(16 * 16 * 4);
+  for (let i = 0; i < 256; i++) { const v = 205 + Math.random() * 50; d.set([v, v, v, 255], i * 4); }
+  const noise = new THREE.DataTexture(d, 16, 16);
+  noise.magFilter = noise.minFilter = THREE.NearestFilter; noise.needsUpdate = true;
+  // face shade is baked into vertex colors (mesh.js), so no lights are needed
+  const mat = new THREE.MeshBasicMaterial({ map: noise, vertexColors: true });
+
+  let m = null, body = null, cap = null, layer = Infinity, framedFor = '';
+  const hooks = new Set();
+
+  function frame() { // look at the build from the front, a little to the side, fitting its width
+    if (!m) return;
+    const fit = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const R = Math.max(m.sx / 2 / (fit * camera.aspect), m.sy / 2 / fit) * 1.25 + m.sz;
+    controls.target.set(0, m.sy / 2, 0);
+    camera.position.set(R * 0.4, m.sy / 2 + R * 0.18, R);
+  }
+  function resize() {
+    const r = el.getBoundingClientRect();
+    renderer.setSize(r.width, r.height, false);
+    camera.aspect = r.width / r.height; camera.updateProjectionMatrix();
+    frame();
+  }
+  new ResizeObserver(resize).observe(el);
+  let paused = false;
+  renderer.setAnimationLoop(() => {
+    if (paused) return;
+    controls.update(); renderer.render(scene, camera);
+    for (const f of hooks) f(renderer.domElement);
+  });
+  const setSky = () => { scene.background = new THREE.Color(getComputedStyle(el).backgroundColor); };
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setSky);
+  new MutationObserver(setSky).observe(document.documentElement, { attributes: true });
+  setSky();
+
+  const sphere = () => new THREE.Sphere(new THREE.Vector3(0, m.sy / 2, 0), Math.hypot(m.sx, m.sy, m.sz) / 2);
+  function drop(o) { if (o) { scene.remove(o); o.geometry.dispose(); } }
+
+  // Show layers 1..n only: draw range over the layer-sorted faces, plus the tops
+  // of layer n that the layer above would hide.
+  function setLayer(n) {
+    layer = n;
+    if (!m || !body) return;
+    const top = Math.min(n, m.sy) - 1;
+    body.geometry.setDrawRange(0, top >= 0 ? body.userData.layerEnd[top] : 0);
+    drop(cap); cap = null;
+    const c = capFaces(m, top, table);
+    if (c.idx.length) {
+      cap = new THREE.Mesh(geometry(c), mat);
+      cap.geometry.boundingSphere = sphere();
+      scene.add(cap);
+    }
+  }
+
+  // m: voxel model. mesh: output of meshModel(m) (from the worker); computed here if missing.
+  function setModel(model, mesh = meshModel(model, table)) {
+    m = model;
+    drop(body);
+    body = new THREE.Mesh(geometry(mesh), mat);
+    body.userData.layerEnd = mesh.layerEnd;
+    body.geometry.boundingSphere = sphere();
+    scene.add(body);
+    setLayer(layer);
+    const key = m.sx + 'x' + m.sy;
+    if (framedFor !== key) { framedFor = key; frame(); }
+  }
+
+  // Render a camera path frame by frame at a fixed size, for the share lane to encode.
+  // path 'swing': sway left-right in front. 'reveal': build up layer by layer while turning.
+  // Calls onFrame(canvas, i, n) after each render (await-able); without it returns ImageBitmaps.
+  async function capture({ width = 720, height = 720, fps = 30, seconds = 6, path = 'swing', onFrame } = {}) {
+    if (!m) return [];
+    const n = Math.round(fps * seconds), out = [];
+    const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio();
+    const saved = { pos: camera.position.clone(), aspect: camera.aspect, layer };
+    paused = true;
+    try {
+      renderer.setPixelRatio(1); renderer.setSize(width, height, false);
+      camera.aspect = width / height; camera.updateProjectionMatrix();
+      frame();
+      const t = controls.target, start = camera.position.clone().sub(t);
+      const r = Math.hypot(start.x, start.z), a0 = Math.atan2(start.x, start.z);
+      for (let i = 0; i < n; i++) {
+        const k = n > 1 ? i / (n - 1) : 1;
+        const a = path === 'reveal' ? a0 - 0.6 + 1.2 * k : a0 + 0.6 * Math.sin(k * Math.PI * 2);
+        camera.position.set(t.x + r * Math.sin(a), t.y + start.y, t.z + r * Math.cos(a));
+        camera.lookAt(t);
+        if (path === 'reveal') setLayer(Math.max(1, Math.ceil(m.sy * Math.min(1, k * 1.25))));
+        renderer.render(scene, camera);
+        if (onFrame) await onFrame(renderer.domElement, i, n);
+        else out.push(await createImageBitmap(renderer.domElement));
+      }
+    } finally {
+      renderer.setPixelRatio(pr); renderer.setSize(size.x, size.y, false);
+      camera.aspect = saved.aspect; camera.updateProjectionMatrix();
+      camera.position.copy(saved.pos); camera.lookAt(controls.target);
+      setLayer(saved.layer);
+      paused = false;
+    }
+    return out;
+  }
+
+  return {
+    renderer, setModel, setLayer, frame, capture,
+    resetFraming() { framedFor = ''; },
+    stream: fps => renderer.domElement.captureStream(fps), // live canvas stream (MediaRecorder input)
+    onFrame(f) { hooks.add(f); return () => hooks.delete(f); },
+  };
+}
