@@ -20,9 +20,13 @@ const FACES = Uint8Array.from({ length: 64 }, (_, b) => b.toString(2).split('1')
 
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 // Linear RGB per (block, face), shade applied in sRGB like the game does. Float32Array(blocks*6*3).
+// Up faces use the block's `top` color when it has one (logs, basalt...).
 export function shadeTable(blocks) {
   const t = new Float32Array(blocks.length * 18);
-  for (const b of blocks) for (let f = 0; f < 6; f++) for (let k = 0; k < 3; k++) t[(b.i * 6 + f) * 3 + k] = lin(b.rgb[k] * SHADE[f]);
+  for (const b of blocks) for (let f = 0; f < 6; f++) {
+    const c = f === 2 && b.top ? b.top : b.rgb;
+    for (let k = 0; k < 3; k++) t[(b.i * 6 + f) * 3 + k] = lin(c[k] * SHADE[f]);
+  }
   return t;
 }
 

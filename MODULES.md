@@ -44,7 +44,7 @@ Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job r
 
 ## Mesh (`mesh.js`)
 
-- `shadeTable(BLOCKS)` -> Float32Array of linear RGB per (block, face), Minecraft-style shade baked in (top 1.0, front/back 0.86, east/west 0.72, bottom 0.5).
+- `shadeTable(BLOCKS)` -> Float32Array of linear RGB per (block, face), Minecraft-style shade baked in, up faces use `block.top` when present (top 1.0, front/back 0.86, east/west 0.72, bottom 0.5).
 - `meshModel(m, table)` -> `{ pos, col, uv, idx, layerEnd }`. Only faces next to air. Faces are written layer by layer, so `layerEnd[y]` (index count) is where layer y ends.
 - `capFaces(m, top, table)` -> the top faces of layer `top` that a block above would hide; shown when the view is cut at `top`.
 
