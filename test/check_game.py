@@ -3,7 +3,7 @@
 # corner; Bedrock /structure load at the lower corner, no rotation), rebuilds the world, and compares it to
 # where each voxel should land: front toward the player, image left on their left, 2 blocks ahead, centred.
 # usage: python check_game.py <outdir> [case ...]
-import io, json, re, sys, uuid, zipfile, nbtlib
+import gzip, io, json, re, sys, uuid, zipfile, nbtlib
 
 GAP = 2
 FACE = {'n': ((0, -1), (1, 0)), 's': ((0, 1), (-1, 0)), 'e': ((1, 0), (0, 1)), 'w': ((-1, 0), (0, -1))}
@@ -43,7 +43,7 @@ def java(d, case, exp):
                 tid, dx, dy, dz, rot = mt[1], int(mt[2]), int(mt[3]), int(mt[4]), mt[5]
                 path = f'data/{tid.split(":")[0]}/{st}/{tid.split(":")[1]}.nbt'
                 if not ok(path in names, f'{case} missing {path}'): continue
-                t = nbtlib.File.parse(io.BytesIO(__import__('gzip').decompress(z.read(path))))
+                t = nbtlib.File.parse(io.BytesIO(gzip.decompress(z.read(path))))
                 size = [int(v) for v in t['size']]; ok(max(size) <= 48, f'{case} tile size {size}')
                 ok(int(t['DataVersion']) == 3465, f'{case} DataVersion')
                 pal = [(str(p['Name']), plain(p.get('Properties', {}))) for p in t['palette']]
@@ -102,7 +102,7 @@ def bedrock(d, case, exp):
     return n_tiles
 
 d = sys.argv[1]
-for case in sys.argv[2:] or ['small', 'wide', 'deep', 'tall', 'states']:
+for case in sys.argv[2:] or ['small', 'wide', 'deep', 'tall', 'air', 'states']:
     exp = json.load(open(f'{d}/{case}.json')); before = len(fails)
     jt, bt = java(d, case, exp), bedrock(d, case, exp)
     print(f'{case:7s} size {exp["size"]} blocks {len(exp["vox"])} java tiles {jt} bedrock tiles {bt} -> {"PASS" if len(fails) == before else "FAIL"}')

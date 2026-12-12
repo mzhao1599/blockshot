@@ -2,7 +2,7 @@
 // loads the build in front of the player, front facing them. Phones, Windows; no add-ons store needed.
 import { n, encode } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockName } from './export-common.js';
+import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockName, dispatcher } from './export-common.js';
 
 // Block-state version written into each palette entry: 1.21.60.33 as (major<<24)|(minor<<16)|(patch<<8)|rev.
 // The game upgrades entries written for an older version; ids here are the flattened (1.21+) ones.
@@ -14,9 +14,9 @@ const tagOf = v => typeof v === 'boolean' ? n.byte(v ? 1 : 0) : typeof v === 'nu
 
 // .mcstructure bytes for the box `t` of model `m` (core layout). Index order: z fastest, then y, then x.
 // clearAir: also write air so the box is emptied; otherwise empty cells are structure void (-1, leave as is).
-export function mcstructureBytes(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { clearAir = false } = {}) {
-  const used = usedBlocks(m), idx = new Map(used.map((b, k) => [b.i, k]));
-  const pal = used.map(b => ({ v: {
+export function mcstructureBytes(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { clearAir = false, used = usedBlocks(m) } = {}) {
+  const { slot } = used;
+  const pal = used.blocks.map(b => ({ v: {
     name: n.str(bedrockName(b)),
     states: n.comp(Object.fromEntries(Object.entries(b.states?.bedrock ?? {}).map(([k, v]) => [k, tagOf(v)]))),
     version: n.int(BEDROCK_BLOCK_VERSION),
@@ -24,9 +24,9 @@ export function mcstructureBytes(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] },
   const AIR = clearAir ? pal.push({ v: { name: n.str('minecraft:air'), states: n.comp({}), version: n.int(BEDROCK_BLOCK_VERSION) } }) - 1 : -1;
   const [ox, oy, oz] = t.o, [w, h, l] = t.s, vol = w * h * l;
   const layer0 = new Int32Array(vol), layer1 = new Int32Array(vol).fill(-1);
-  for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) for (let z = 0; z < l; z++) {
+  for (let y = 0; y < h; y++) for (let z = 0; z < l; z++) for (let x = 0; x < w; x++) {
     const b = m.grid[((y + oy) * m.sz + z + oz) * m.sx + x + ox];
-    layer0[(x * h + y) * l + z] = b >= 0 ? idx.get(b) : AIR;
+    layer0[(x * h + y) * l + z] = b >= 0 ? slot[b] : AIR;
   }
   const root = n.comp({
     format_version: n.int(1),
@@ -62,35 +62,30 @@ export function facingModel(m, fc) {
 }
 
 export async function exportMcpack(m, { name = 'build', clearAir = false } = {}) {
-  const slug = buildSlug(m, name), files = [];
+  const slug = buildSlug(m, name), used = usedBlocks(m);
   const uuid = () => crypto.randomUUID(); // fresh every export, or the game refuses a re-import
-  const main = [
-    `# Blockshot: builds your photo in front of you, facing you. Run: /function blockshot/${slug}`,
-    'tag @s remove blockshot_placed',
-    ...Object.entries(FACINGS).flatMap(([fc, { yaw }]) => yaw.map(([a, b]) =>
-      `execute if entity @s[tag=!blockshot_placed,rym=${a},ry=${b}] run function blockshot/${slug}/${fc}`)),
-    `execute unless entity @s run function blockshot/${slug}/n`,
-    'tag @s remove blockshot_placed',
-    `tellraw @s {"rawtext":[{"text":"§aBlockshot build placed (${m.sx}x${m.sy}x${m.sz})."}]}`,
-    '',
-  ].join('\n');
-  files.push({ name: `functions/blockshot/${slug}.mcfunction`, data: main });
-  for (const fc of Object.keys(FACINGS)) {
-    const fm = facingModel(m, fc), lines = [];
-    tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
-      const id = `${slug}_${fc}${k}`;
-      files.push({ name: `structures/blockshot/${id}.mcstructure`, data: mcstructureBytes(fm, t, { clearAir }) });
-      lines.push(`structure load "blockshot:${id}" ~${fm.min[0] + t.o[0]} ~${fm.min[1] + t.o[1]} ~${fm.min[2] + t.o[2]}`);
-    });
-    files.push({ name: `functions/blockshot/${slug}/${fc}.mcfunction`, data: lines.join('\n') + '\ntag @s add blockshot_placed\n' });
-  }
   const manifest = {
     format_version: 2,
     header: { name: `Blockshot: ${name}`, description: `Photo build ${m.sx}x${m.sy}x${m.sz}. Type /function blockshot/${slug}`,
       uuid: uuid(), version: [1, 0, 0], min_engine_version: [1, 21, 0] },
     modules: [{ type: 'data', uuid: uuid(), version: [1, 0, 0] }],
   };
-  files.unshift({ name: 'manifest.json', data: JSON.stringify(manifest, null, 2) });
+  const main = dispatcher({
+    header: `# Blockshot: builds your photo in front of you, facing you. Run: /function blockshot/${slug}`,
+    sel: (a, b) => `rym=${a},ry=${b}`, call: fc => `blockshot/${slug}/${fc}`,
+    tell: `tellraw @s {"rawtext":[{"text":"§aBlockshot build placed (${m.sx}x${m.sy}x${m.sz})."}]}`,
+  });
+  const files = [{ name: 'manifest.json', data: JSON.stringify(manifest, null, 2) }];
+  files.push({ name: `functions/blockshot/${slug}.mcfunction`, data: main });
+  for (const fc of Object.keys(FACINGS)) {
+    const fm = facingModel(m, fc), lines = [];
+    tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
+      const id = `${slug}_${fc}${k}`;
+      files.push({ name: `structures/blockshot/${id}.mcstructure`, data: mcstructureBytes(fm, t, { clearAir, used }) });
+      lines.push(`structure load "blockshot:${id}" ~${fm.min[0] + t.o[0]} ~${fm.min[1] + t.o[1]} ~${fm.min[2] + t.o[2]}`);
+    });
+    files.push({ name: `functions/blockshot/${slug}/${fc}.mcfunction`, data: lines.join('\n') + '\ntag @s add blockshot_placed\n' });
+  }
   return zip(files);
 }
 

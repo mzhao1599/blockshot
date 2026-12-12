@@ -29,6 +29,7 @@ const cases = {
   wide: [model(97, 30, 5, 0.3, any), { name: 'Wide Dog!' }],        // > 48 and > 64 on x
   deep: [model(9, 12, 130, 0.2, any), { clearAir: true }],           // > 64 on z, air written
   tall: [model(3, 300, 2, 0.6, any), {}],                            // > 256 on y
+  air: [model(20, 10, 60, 0.3, any), { name: 'air', clearAir: true }], // > 48 on z, air written (game test)
   states: [model(50, 6, 4, 0.5, () => quartz.i), { name: 'pillars' }],
 };
 

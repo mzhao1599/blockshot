@@ -32,11 +32,29 @@ export function tiles(sx, sy, sz, max) {
   return out;
 }
 
-// Used palette, keyed by block id (never by the palette index i, which can be renumbered).
+// Blocks the model uses, in one pass: `blocks` (records; files name them by id, never by palette index i)
+// and `slot`, a lookup from grid value to position in `blocks`.
 export function usedBlocks(m) {
-  const seen = new Set();
-  for (let i = 0; i < m.grid.length; i++) if (m.grid[i] >= 0) seen.add(m.grid[i]);
-  return [...seen].sort((a, b) => a - b).map(i => BLOCKS[i]);
+  const seen = new Uint8Array(BLOCKS.length);
+  for (let i = 0; i < m.grid.length; i++) if (m.grid[i] >= 0) seen[m.grid[i]] = 1;
+  const blocks = [], slot = new Int32Array(BLOCKS.length).fill(-1);
+  seen.forEach((s, i) => { if (s) { slot[i] = blocks.length; blocks.push(BLOCKS[i]); } });
+  return { blocks, slot };
+}
+
+// Main function text shared by both editions: run the per-facing function that matches the player's yaw
+// (the tag stops a second match on a range edge); with no player (console, command block) face north.
+export function dispatcher({ header, sel, call, tell }) {
+  return [
+    header,
+    'tag @s remove blockshot_placed',
+    ...Object.entries(FACINGS).flatMap(([fc, { yaw }]) => yaw.map(([a, b]) =>
+      `execute if entity @s[tag=!blockshot_placed,${sel(a, b)}] run function ${call(fc)}`)),
+    `execute unless entity @s run function ${call('n')}`,
+    'tag @s remove blockshot_placed',
+    tell,
+    '',
+  ].join('\n');
 }
 
 // Short readable name for files, functions and structure ids: [a-z0-9_], plus a hash of the build
