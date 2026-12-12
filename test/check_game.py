@@ -20,6 +20,8 @@ def expected(exp, fc, field):
     (fx, fz), (rx, rz) = FACE[fc]; sx, sy, sz = exp['size']; out = {}
     for x, y, z, jn, bn, jp, bp in exp['vox']:
         fwd, lat = GAP + (sz - 1 - z), x - sx // 2
+        if field == 'bedrock' and fc in 'ew' and bp.get('pillar_axis') in ('x', 'z'):  # pre-turned a quarter
+            bp = {**bp, 'pillar_axis': 'z' if bp['pillar_axis'] == 'x' else 'x'}
         out[(fx * fwd + rx * lat, y, fz * fwd + rz * lat)] = (jn, jp) if field == 'java' else (bn, bp)
     return out
 

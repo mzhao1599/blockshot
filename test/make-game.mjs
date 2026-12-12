@@ -37,6 +37,7 @@ const cases = {
 mkdirSync(out, { recursive: true });
 const summary = {};
 for (const [key, [m, opts]] of Object.entries(cases)) {
+  const saved = { bedrock: quartz.bedrock, states: quartz.states };
   if (key === 'states') { quartz.bedrock = 'minecraft:deepslate'; quartz.states = { java: { axis: 'x' }, bedrock: { pillar_axis: 'x', test_bool: true, test_int: 3 } }; }
   const vox = [];
   for (let y = 0; y < m.sy; y++) for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
@@ -47,7 +48,7 @@ for (const [key, [m, opts]] of Object.entries(cases)) {
   writeFileSync(`${out}/${key}.mcpack`, await exportMcpack(m, opts));
   writeFileSync(`${out}/${key}.mcstructure`, await exportMcstructure(m, opts));
   writeFileSync(`${out}/${key}.json`, JSON.stringify({ size: [m.sx, m.sy, m.sz], slug: buildSlug(m, opts.name), clearAir: !!opts.clearAir, vox }));
-  if (key === 'states') { delete quartz.bedrock; delete quartz.states; }
+  Object.assign(quartz, saved);
   summary[key] = [m.sx, m.sy, m.sz, m.total, datapackInfo(m, opts).command];
 }
 console.log(JSON.stringify(summary));

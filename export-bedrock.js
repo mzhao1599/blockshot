@@ -2,7 +2,7 @@
 // loads the build in front of the player, front facing them. Phones, Windows; no add-ons store needed.
 import { n, encode } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockName, dispatcher } from './export-common.js';
+import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockName, bedrockStates, dispatcher } from './export-common.js';
 
 // Block-state version written into each palette entry: 1.21.60.33 as (major<<24)|(minor<<16)|(patch<<8)|rev.
 // The game upgrades entries written for an older version; ids here are the flattened (1.21+) ones.
@@ -14,11 +14,11 @@ const tagOf = v => typeof v === 'boolean' ? n.byte(v ? 1 : 0) : typeof v === 'nu
 
 // .mcstructure bytes for the box `t` of model `m` (core layout). Index order: z fastest, then y, then x.
 // clearAir: also write air so the box is emptied; otherwise empty cells are structure void (-1, leave as is).
-export function mcstructureBytes(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { clearAir = false, used = usedBlocks(m) } = {}) {
+export function mcstructureBytes(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { clearAir = false, used = usedBlocks(m), quarter = false } = {}) {
   const { slot } = used;
   const pal = used.blocks.map(b => ({ v: {
     name: n.str(bedrockName(b)),
-    states: n.comp(Object.fromEntries(Object.entries(b.states?.bedrock ?? {}).map(([k, v]) => [k, tagOf(v)]))),
+    states: n.comp(Object.fromEntries(Object.entries(bedrockStates(b, quarter)).map(([k, v]) => [k, tagOf(v)]))),
     version: n.int(BEDROCK_BLOCK_VERSION),
   } }));
   const AIR = clearAir ? pal.push({ v: { name: n.str('minecraft:air'), states: n.comp({}), version: n.int(BEDROCK_BLOCK_VERSION) } }) - 1 : -1;
@@ -83,7 +83,7 @@ export async function exportMcpack(m, { name = 'build', clearAir = false } = {})
     const fm = facingModel(m, fc), lines = [];
     tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
       const id = `${slug}_${fc}${k}`;
-      files.push({ name: `structures/blockshot/${id}.mcstructure`, data: mcstructureBytes(fm, t, { clearAir, used }) });
+      files.push({ name: `structures/blockshot/${id}.mcstructure`, data: mcstructureBytes(fm, t, { clearAir, used, quarter: fc === 'e' || fc === 'w' }) });
       lines.push(`structure load "blockshot:${id}" ~${fm.min[0] + t.o[0]} ~${fm.min[1] + t.o[1]} ~${fm.min[2] + t.o[2]}`);
     });
     files.push({ name: `functions/blockshot/${slug}/${fc}.mcfunction`, data: lines.join('\n') + '\ntag @s add blockshot_placed\n' });

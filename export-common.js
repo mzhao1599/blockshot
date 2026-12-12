@@ -2,8 +2,18 @@
 // Voxel model: { sx, sy, sz, grid: Int16Array, index (y*sz + z)*sx + x, -1 = air }. Front faces +Z (south).
 import { BLOCKS } from './core.js';
 
-export const javaName = b => b.name ?? 'minecraft:' + b.id;
-export const bedrockName = b => b.bedrock ?? 'minecraft:' + b.id;
+const ns = id => id.includes(':') ? id : 'minecraft:' + id;
+export const javaName = b => ns(b.name ?? b.id);
+// palette.js gives bedrock ids without the namespace ("acacia_log"); the game wants "minecraft:acacia_log"
+export const bedrockName = b => ns(b.bedrock ?? b.id);
+// Java block-state Properties for a palette entry, as strings (empty object = default state)
+export const javaProps = b => Object.fromEntries(Object.entries(b.states?.java ?? {}).map(([k, v]) => [k, String(v)]));
+// Bedrock states for a build turned a quarter turn: a sideways log/pillar swaps x and z
+export function bedrockStates(b, quarter = false) {
+  const s = { ...(b.states?.bedrock ?? {}) };
+  if (quarter && (s.pillar_axis === 'x' || s.pillar_axis === 'z')) s.pillar_axis = s.pillar_axis === 'x' ? 'z' : 'x';
+  return s;
+}
 
 // Build is placed this many blocks in front of the player (nearest row), so they are never inside it.
 export const GAP = 2;

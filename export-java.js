@@ -2,7 +2,7 @@
 // the player, front facing them. No mods. Works 1.20.1 through 26.x (both folder layouts shipped).
 import { n, encode, gzip, DATA_VERSION } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, javaName, dispatcher } from './export-common.js';
+import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, javaName, javaProps, dispatcher } from './export-common.js';
 
 // Data pack formats: 15 = 1.20.1 ... 129 = 26.4. Old games read pack_format/supported_formats,
 // 1.21.9+ reads min_format/max_format (and requires the old fields too when the range starts below 82).
@@ -18,8 +18,8 @@ const ROT = { n: 'none', s: '180', e: 'clockwise_90', w: 'counterclockwise_90' }
 export function structureNbt(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { clearAir = false, used = usedBlocks(m) } = {}) {
   const { slot } = used;
   const pal = used.blocks.map(b => {
-    const v = { Name: n.str(javaName(b)) }, p = b.states?.java;
-    if (p && Object.keys(p).length) v.Properties = n.comp(Object.fromEntries(Object.entries(p).map(([k, x]) => [k, n.str(String(x))])));
+    const v = { Name: n.str(javaName(b)) }, p = Object.entries(javaProps(b));
+    if (p.length) v.Properties = n.comp(Object.fromEntries(p.map(([k, x]) => [k, n.str(x)])));
     return { v };
   });
   const AIR = pal.length;
