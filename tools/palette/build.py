@@ -28,13 +28,10 @@ def build(jar_path):
     jar = jarscan.Jar(jar_path)
     rows, skipped = [], {}
     for b in jar.blockstates():
-        m = jarscan.measure(jar, b)
+        why = deny_reason(b)
+        m = why or jarscan.measure(jar, b)
         if isinstance(m, str):
             skipped[b] = m
-            continue
-        why = deny_reason(b)
-        if why:
-            skipped[b] = why
             continue
         if b not in meta.SINCE:
             sys.exit(f'{b}: full cube in {jar.version} but missing from meta.SINCE; add it (and check DENY, RARE, BEDROCK)')
@@ -50,6 +47,21 @@ def build(jar_path):
         rec['_srgbAvg'] = list(m['faces_srgb_avg']['south'])  # plain sRGB mean, for the report only
         rows.append(rec)
     return jar.version, rows, skipped
+
+
+JS_TAIL = """
+
+const ver = v => String(v).split('.').map(Number);
+// True if block b exists in Java `version` (numeric compare per component, so 1.9 < 1.20 < 26.1).
+export function available(b, version = '1.20.1') {
+  const a = ver(b.since), t = ver(version);
+  for (let k = 0; k < Math.max(a.length, t.length); k++) {
+    const x = a[k] || 0, y = t[k] || 0;
+    if (x !== y) return x < y;
+  }
+  return true;
+}
+"""
 
 
 def write_js(version, rows, out):
@@ -68,20 +80,8 @@ def write_js(version, rows, out):
         lines.append('  ' + json.dumps(r, separators=(',', ':')) + ',')
     lines += [
         '].map((b, i) => ({ i, name: \'minecraft:\' + b.id, ...b }));',
-        '',
-        'const ver = v => String(v).split(\'.\').map(Number);',
-        '// True if block b exists in Java `version` (numeric compare per component, so 1.9 < 1.20 < 26.1).',
-        'export function available(b, version = \'1.20.1\') {',
-        '  const a = ver(b.since), t = ver(version);',
-        '  for (let k = 0; k < Math.max(a.length, t.length); k++) {',
-        '    const x = a[k] || 0, y = t[k] || 0;',
-        '    if (x !== y) return x < y;',
-        '  }',
-        '  return true;',
-        '}',
-        '',
     ]
-    open(out, 'w').write('\n'.join(lines))
+    open(out, 'w').write('\n'.join(lines) + JS_TAIL)
 
 
 if __name__ == '__main__':

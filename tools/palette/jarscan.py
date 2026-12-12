@@ -39,14 +39,17 @@ def dist(a, b):
 
 
 # Face direction after a blockstate x then y rotation (degrees, multiples of 90).
+VEC = {'down': (0, -1, 0), 'up': (0, 1, 0), 'north': (0, 0, -1), 'south': (0, 0, 1), 'west': (-1, 0, 0), 'east': (1, 0, 0)}
+FACE_OF = {v: k for k, v in VEC.items()}
+
+
 def rotate(face, x, y):
-    vec = {'down': (0, -1, 0), 'up': (0, 1, 0), 'north': (0, 0, -1), 'south': (0, 0, 1), 'west': (-1, 0, 0), 'east': (1, 0, 0)}
-    vx, vy, vz = vec[face]
+    vx, vy, vz = VEC[face]
     for _ in range((x // 90) % 4):  # rotate about X: +y -> -z? game: x=90 turns up to north
         vy, vz = -vz, vy
     for _ in range((y // 90) % 4):  # rotate about Y clockwise seen from above: north -> east
         vx, vz = -vz, vx
-    return {v: k for k, v in vec.items()}[(vx, vy, vz)]
+    return FACE_OF[(vx, vy, vz)]
 
 
 class Jar:
@@ -62,14 +65,6 @@ class Jar:
     def blockstates(self):
         pre = 'assets/minecraft/blockstates/'
         return sorted(n[len(pre):-5] for n in self.names if n.startswith(pre) and n.endswith('.json'))
-
-    def tag(self, name, seen=None):
-        """Block ids in a data/minecraft/tags/block tag, nested tags expanded."""
-        out = set()
-        for v in self.json(f'data/minecraft/tags/block/{name}.json')['values']:
-            v = v if isinstance(v, str) else v['id']
-            out |= self.tag(v[1:].split(':')[-1]) if v.startswith('#') else {v.split(':')[-1]}
-        return out
 
     def model(self, ref):
         """Resolved model: merged textures and the first elements list found up the parent chain."""
@@ -95,9 +90,8 @@ class Jar:
         path = f'assets/minecraft/textures/{ref}.png'
         im = Image.open(io.BytesIO(self.z.read(path))).convert('RGBA')
         w, h = im.size
-        meta = self.json(path + '.mcmeta').get('animation') if path + '.mcmeta' in self.names else None
-        anim = meta is not None
-        fh = w if anim else h  # animation frames are square, stacked vertically
+        anim = self.json(path + '.mcmeta').get('animation') if path + '.mcmeta' in self.names else None
+        fh = w if anim is not None else h  # animation frames are square, stacked vertically
         px = list(im.getdata())
         opaque = all(p[3] == 255 for p in px)
         frames = []
@@ -107,10 +101,11 @@ class Jar:
             frames.append(([sum(LUT[p[i]] for p in chunk) / n for i in range(3)],
                            [sum(p[i] for p in chunk) / n for i in range(3)]))
         # Time weights from the mcmeta frame list (default: each frame once, same time).
+        ft = (anim or {}).get('frametime', 1)
         wts = [0.0] * len(frames)
-        for e in (meta or {}).get('frames', range(len(frames))):
-            idx, t = (e['index'], e.get('time', meta.get('frametime', 1))) if isinstance(e, dict) else (e, (meta or {}).get('frametime', 1))
-            wts[idx] += t
+        for e in (anim or {}).get('frames', range(len(frames))):
+            e = e if isinstance(e, dict) else {'index': e}
+            wts[e['index']] += e.get('time', ft)
         tw = sum(wts)
         lin = [sum(wt * f[0][i] for wt, f in zip(wts, frames)) / tw for i in range(3)]
         raw = [sum(wt * f[1][i] for wt, f in zip(wts, frames)) / tw for i in range(3)]
@@ -118,7 +113,7 @@ class Jar:
         spread = max(dist(oklab([lin2srgb(c) for c in f[0]]), mean_lab) for wt, f in zip(wts, frames) if wt)
         first = px[:fh * w]
         noise = sum(dist(oklab(p[:3]), mean_lab) for p in first) / len(first)
-        self._tex[ref] = (lin, raw, opaque, anim, spread, noise)
+        self._tex[ref] = (lin, raw, opaque, anim is not None, spread, noise)
         return self._tex[ref]
 
 
