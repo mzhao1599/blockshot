@@ -16,7 +16,7 @@ const CORNERS = [
   [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
 ].flat(2);
 const UV = [0, 0, 1, 0, 1, 1, 0, 1];
-
+const FACES = Uint8Array.from({ length: 64 }, (_, b) => b.toString(2).split('1').length - 1); // bits set in a face mask
 
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 // Linear RGB per (block, face), shade applied in sRGB like the game does. Float32Array(blocks*6*3).
@@ -77,7 +77,6 @@ export function meshModel(m, table) {
   o.layerEnd = layerEnd;
   return o;
 }
-const FACES = Uint8Array.from({ length: 64 }, (_, b) => b.toString(2).split('1').length - 1);
 
 // Top faces of layer `top` that are hidden in the full model (a block sits on them)
 // but show when the view is cut at `top`. Same layout as meshModel, no layerEnd.

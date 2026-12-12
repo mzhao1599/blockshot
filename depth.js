@@ -4,6 +4,8 @@ const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
 const ID = 'onnx-community/depth-anything-v2-small';
 
 let modelP = null, device = null, onProgress = () => {};
+// start loading on `dev`; a failed load is forgotten so the next call retries
+const start = dev => { modelP = load(dev); modelP.catch(() => { modelP = null; }); return modelP; };
 
 async function load(dev) {
   const { pipeline, env } = await import(LIB);
@@ -28,11 +30,7 @@ async function load(dev) {
 // Load the model once (WebGPU fp16, else WASM q8). progress(loadedBytes, totalBytes).
 export function ensure(progress) {
   if (progress) onProgress = progress;
-  if (!modelP) {
-    modelP = load(navigator.gpu ? 'webgpu' : 'wasm');
-    modelP.catch(() => { modelP = null; });
-  }
-  return modelP;
+  return modelP || start(navigator.gpu ? 'webgpu' : 'wasm');
 }
 
 // Start loading when the visitor is idle (for a lazy-load policy; not used at boot today).
@@ -50,9 +48,7 @@ export async function estimate(src) {
   catch (e) {
     if (device !== 'webgpu') throw e;
     console.warn('WebGPU inference failed, retrying on WASM', e);
-    modelP = load('wasm');
-    modelP.catch(() => { modelP = null; });
-    model = await modelP;
+    model = await start('wasm');
     out = await model(src);
   }
   const d = out.depth;

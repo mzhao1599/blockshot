@@ -5,13 +5,9 @@ import { meshModel, shadeTable } from './mesh.js';
 
 const table = shadeTable(BLOCKS);
 let cache = { key: '', v: null }; // normalized depth at the last W x H
-let latest = null, scheduled = false;
 
-self.onmessage = e => {
-  // keep only the newest request; yield one task so a newer one can replace it
-  latest = e.data;
-  if (!scheduled) { scheduled = true; setTimeout(run, 0); }
-};
+// app.js keeps one job in flight and sends only the newest settings, so jobs never queue here.
+self.onmessage = e => run(e.data);
 
 function depthAt(d, W, H) {
   if (!d) return null;
@@ -20,11 +16,7 @@ function depthAt(d, W, H) {
   return cache.v;
 }
 
-function run() {
-  scheduled = false;
-  const { id, rgba, w: W, h: H, depth: dsrc, opts } = latest;
-  let { alpha } = latest;
-  latest = null;
+function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
   try {
     const t0 = performance.now();
     if (!alpha) { alpha = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) alpha[p] = rgba[p * 4 + 3]; }

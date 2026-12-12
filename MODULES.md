@@ -40,7 +40,7 @@ Request (main -> worker):
 Response (worker -> main): `{ id, model, mesh, ms: { model, mesh } }` or `{ id, error }`.
 `model.grid` and the `mesh` arrays are transferred. `mesh` is the output of `meshModel` (below).
 
-Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job runs only mark it dirty; when the reply lands the newest settings are sent. The worker also keeps only the newest request if several queue up. Replies for an older photo are dropped (`validFrom`).
+Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job runs only mark it dirty; when the reply lands the newest settings are sent. Replies for an older photo are dropped (`validFrom`).
 
 ## Mesh (`mesh.js`)
 
