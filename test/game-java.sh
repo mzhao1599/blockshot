@@ -21,7 +21,7 @@ CASES="wide air small states"
 [ -f "$JAR" ] || { echo "no server jar at $JAR"; exit 2; }
 
 rm -rf "$W"; mkdir -p "$W/world/datapacks"
-node test/make-game.mjs "$W/exports" >/dev/null
+TARGET=${TARGET:-} node test/make-game.mjs "$W/exports" >/dev/null
 for c in $CASES; do cp "$W/exports/$c.datapack.zip" "$W/world/datapacks/bs_$c.zip"; done
 "$PY" test/game_cmds.py "$W/exports" $CASES > "$W/cmds.txt" 2> "$W/expect.txt"
 EXPECT=$(awk '{print $2}' "$W/expect.txt")

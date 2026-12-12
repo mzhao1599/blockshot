@@ -1,6 +1,8 @@
 // Writes the no-mod game exports for several test models plus the expected voxels (by block id) for check_game.py.
 // usage: node test/make-game.mjs <outdir>
-import { BLOCKS } from '../core.js';
+import { BLOCKS, available } from '../core.js';
+// TARGET=<game version> limits random blocks to ones that exist there (default: newest, all blocks).
+const POOL = BLOCKS.filter(b => !process.env.TARGET || available(b, process.env.TARGET)).map(b => b.i);
 import { exportDatapack, datapackInfo } from '../export-java.js';
 import { exportMcpack, exportMcstructure } from '../export-bedrock.js';
 import { javaName, bedrockName, buildSlug } from '../export-common.js';
@@ -20,7 +22,7 @@ function model(sx, sy, sz, fill, pick) {
   for (const b of grid) if (b >= 0) { counts.set(b, (counts.get(b) || 0) + 1); total++; }
   return { sx, sy, sz, grid, total, counts };
 }
-const any = () => Math.floor(rnd() * BLOCKS.length);
+const any = () => POOL[Math.floor(rnd() * POOL.length)];
 
 // a block carrying the W1 fields (bedrock id + states), to prove both are passed through
 // (deepslate really has axis on Java / pillar_axis on Bedrock, so the game test checks it too)
