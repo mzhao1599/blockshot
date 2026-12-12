@@ -7,9 +7,9 @@ export { BLOCKS, available };
 
 export const PALETTES = {
   // Each preset only offers blocks that exist in the default target version (see available()).
-  cheap: { label: 'Cheap survival blocks', ok: b => b.tag === 'c' && available(b) },
+  cheap: { label: 'Cheap survival blocks', ok: b => b.tag === 'c' && b.noise <= 0.1 && available(b) },
   all: { label: 'Every block', ok: b => available(b) },
-  colors: { label: 'Concrete + wool only', ok: b => /_(concrete|wool)$/.test(b.id) && available(b) },
+  colors: { label: 'Concrete + wool only', ok: b => /_(concrete|wool)$/.test(b.id) && b.noise <= 0.1 && available(b) },
 };
 
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
@@ -28,7 +28,7 @@ function nearest(lab, set) {
   let best = set[0], bd = Infinity;
   for (const b of set) {
     const dl = lab[0] - b.lab[0], da = lab[1] - b.lab[1], db = lab[2] - b.lab[2];
-    const d = dl * dl + da * da + db * db;
+    const d = dl * dl + da * da + db * db + (b.noise * 0.4) ** 2; // busy patterns read worse than their mean color
     if (d < bd) { bd = d; best = b; }
   }
   return best;
