@@ -33,7 +33,7 @@ export function createView(el) {
   // face shade is baked into vertex colors (mesh.js), so no lights are needed
   const mat = new THREE.MeshBasicMaterial({ map: noise, vertexColors: true });
 
-  let m = null, body = null, cap = null, layer = Infinity, framedFor = '';
+  let m = null, body = null, cap = null, layer = Infinity, want = Infinity, framedFor = '';
   const hooks = new Set();
 
   function frame() { // look at the build from the front, a little to the side, fitting its width
@@ -95,41 +95,54 @@ export function createView(el) {
 
   // Render a camera path frame by frame at a fixed size, for the share lane to encode.
   // path 'swing': sway left-right in front. 'reveal': build up layer by layer while turning.
-  // Calls onFrame(canvas, i, n) after each render (await-able); without it returns ImageBitmaps.
-  async function capture({ width = 720, height = 720, fps = 30, seconds = 6, path = 'swing', onFrame } = {}) {
+  // path (k, i, n) => ({ angle, layer }): angle in radians from straight-on front (+Z),
+  // layer = share of layers shown, 0..1 (0 = none); k = i / (n - 1).
+  // Renders on its own hidden canvas, so the live view only freezes (no resize flash).
+  // Calls onFrame(canvas, i, n) after each render (await-able; read the canvas before the
+  // first await); without it returns ImageBitmaps.
+  let cap3d = null;
+  async function capture({ width = 720, height = 720, fps = 30, seconds = 6, path = 'swing', background, onFrame } = {}) {
     if (!m) return [];
     const n = Math.round(fps * seconds), out = [];
-    const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio();
-    const saved = { pos: camera.position.clone(), aspect: camera.aspect, layer };
+    cap3d ||= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const r3 = cap3d, cam = new THREE.PerspectiveCamera(camera.fov, width / height, 0.1, 5000);
+    const sky = scene.background;
+    if (background) scene.background = new THREE.Color(background);
     paused = true;
     try {
-      renderer.setPixelRatio(1); renderer.setSize(width, height, false);
-      camera.aspect = width / height; camera.updateProjectionMatrix();
-      frame();
-      const t = controls.target, start = camera.position.clone().sub(t);
-      const r = Math.hypot(start.x, start.z), a0 = Math.atan2(start.x, start.z);
+      r3.setPixelRatio(1); r3.setSize(width, height, false);
+      // same framing rule as frame(), but for this aspect
+      const fit = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+      const R = Math.max(m.sx / 2 / (fit * cam.aspect), m.sy / 2 / fit) * 1.25 + m.sz;
+      const t = new THREE.Vector3(0, m.sy / 2, 0), lift = R * 0.18;
+      const r = Math.hypot(R * 0.4, R), a0 = Math.atan2(0.4, 1);
       for (let i = 0; i < n; i++) {
         const k = n > 1 ? i / (n - 1) : 1;
-        const a = path === 'reveal' ? a0 - 0.6 + 1.2 * k : a0 + 0.6 * Math.sin(k * Math.PI * 2);
-        camera.position.set(t.x + r * Math.sin(a), t.y + start.y, t.z + r * Math.cos(a));
-        camera.lookAt(t);
-        if (path === 'reveal') setLayer(Math.max(1, Math.ceil(m.sy * Math.min(1, k * 1.25))));
-        renderer.render(scene, camera);
-        if (onFrame) await onFrame(renderer.domElement, i, n);
-        else out.push(await createImageBitmap(renderer.domElement));
+        let a, lay;
+        if (typeof path === 'function') {
+          const p = path(k, i, n); a = p.angle; lay = p.layer;
+          setLayer(lay <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, lay))));
+        } else {
+          a = path === 'reveal' ? a0 - 0.6 + 1.2 * k : a0 + 0.6 * Math.sin(k * Math.PI * 2);
+          if (path === 'reveal') setLayer(Math.max(1, Math.ceil(m.sy * Math.min(1, k * 1.25))));
+        }
+        cam.position.set(t.x + r * Math.sin(a), t.y + lift, t.z + r * Math.cos(a));
+        cam.lookAt(t);
+        r3.render(scene, cam);
+        if (onFrame) await onFrame(r3.domElement, i, n);
+        else out.push(await createImageBitmap(r3.domElement));
       }
     } finally {
-      renderer.setPixelRatio(pr); renderer.setSize(size.x, size.y, false);
-      camera.aspect = saved.aspect; camera.updateProjectionMatrix();
-      camera.position.copy(saved.pos); camera.lookAt(controls.target);
-      setLayer(saved.layer);
+      setLayer(want); // the user's layer, even if the slider moved meanwhile
+      if (background) scene.background = sky;
       paused = false;
     }
     return out;
   }
 
   return {
-    renderer, setModel, setLayer, frame, capture,
+    renderer, setModel, frame, capture,
+    setLayer(n) { want = n; setLayer(n); },
     resetFraming() { framedFor = ''; },
     stream: fps => renderer.domElement.captureStream(fps), // live canvas stream (MediaRecorder input)
     onFrame(f) { hooks.add(f); return () => hooks.delete(f); },

@@ -4,6 +4,7 @@ import { BLOCKS, stacks } from './core.js';
 import { litematic, schem } from './nbt.js';
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
+import { mountShare } from './share.js';
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -167,6 +168,9 @@ async function save(kind) {
 }
 $('dlL').addEventListener('click', () => save('l'));
 $('dlS').addEventListener('click', () => save('s'));
+
+// ---------- share (share.js owns #slot-share) ----------
+mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) });
 
 // ---------- start with a drawn scene so the page works at once ----------
 function starter() {
