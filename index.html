@@ -50,6 +50,7 @@ h2{font:700 26px/1.1 'Pixelify Sans',Inter,sans-serif;margin:0 0 10px}
 #mats small{color:var(--mute);display:block}
 #layer{width:100%;image-rendering:pixelated;border-radius:8px;background:repeating-conic-gradient(var(--line) 0 25%,transparent 0 50%) 0 0/16px 16px;margin-top:8px}
 #layerInfo{font-size:14px;color:var(--mute)}
+[id^=slot-]{display:contents}
 footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
@@ -58,25 +59,34 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 <header><div class="wrap"><h1>Blockshot</h1><p>Turn any photo into a 3D Minecraft build. Runs on your computer; nothing is uploaded.</p></div></header>
 <main class="wrap">
   <aside>
+    <div id="slot-input">
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose or drop a photo">
       <img id="thumb" alt="">
       <div><b>Drop a photo</b>, paste one, or click to choose</div>
       <input type="file" id="file" accept="image/*" hidden>
     </div>
     <button id="sample">Try a sample photo</button>
+    </div>
     <div id="status">Loading…</div>
     <div class="bar"><i id="prog"></i></div>
+    <div id="slot-controls">
     <label>Width in blocks <span id="wv"></span><input type="range" id="w" min="24" max="160" value="80"></label>
     <label>Depth (how far it pops out) <span id="dv"></span><input type="range" id="d" min="0" max="64" value="20"></label>
     <label>Cut the background <span id="cv"></span><input type="range" id="c" min="0" max="90" value="0"></label>
     <label>Color smoothing (dither) <span id="tv"></span><input type="range" id="t" min="0" max="100" value="60"></label>
     <label>Blocks to use<select id="pal"><option value="cheap">Cheap survival blocks</option><option value="colors">Concrete + wool only</option><option value="all">Every block (incl. diamond, gold)</option></select></label>
     <label class="check"><input type="checkbox" id="solid"> Solid back (more blocks, closed from behind)</label>
+    </div>
+    <div id="slot-export">
     <div class="row"><button class="go" id="dlL">.litematic</button><button class="go" id="dlS">.schem</button></div>
     <small style="color:var(--mute)">.litematic for the Litematica mod. .schem for WorldEdit, FAWE or Axiom. The front of the build faces south.</small>
+    </div>
+    <div id="slot-share"></div>
   </aside>
   <div id="view"><div id="stats"></div><div id="hint">drag to spin · scroll to zoom</div></div>
 </main>
+<div id="slot-gallery"></div>
+<div id="slot-below">
 <section class="wrap">
   <div class="panel"><h2>Shopping list</h2><ul id="mats"></ul></div>
   <div class="panel"><h2>Build it layer by layer</h2>
@@ -86,6 +96,7 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
     <small style="color:var(--mute)">Seen from above. Bottom of the picture is the front (south) side. The 3D view shows only the layers up to this one.</small>
   </div>
 </section>
+</div>
 <footer>Block colors are approximate averages of each texture. Not affiliated with Mojang or Microsoft.</footer>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module" src="app.js"></script>

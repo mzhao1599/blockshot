@@ -1,0 +1,70 @@
+# Blockshot modules
+
+Static site, ES modules, no build step. Each lane owns its own files and talks to the others only through the shapes below.
+
+| File | Owns | Notes |
+|---|---|---|
+| `index.html` | page shell, mount slots | slots below |
+| `app.js` | DOM wiring only: inputs, sliders, status, shopping list, layer guide, export buttons | no heavy loops |
+| `core.js` | palette, color matching, voxelize (pure, Node-testable) | |
+| `nbt.js` | NBT writers, .litematic / .schem | |
+| `mesh.js` | voxel model -> exposed-face mesh arrays (pure) | used by the worker and view3d |
+| `pipeline.worker.js` | module Web Worker: match + voxelize + mesh | message shape below |
+| `view3d.js` | three.js scene, framing, layer clipping, capture | API below |
+| `depth.js` | depth model load + run | API below |
+
+## Mount slots (index.html)
+
+Each is a `<div>` with `display:contents`, so it adds no box and no gap; render your own markup into it with `append`.
+
+- `#slot-input` – photo drop zone and sample button
+- `#slot-controls` – sliders, palette, solid back
+- `#slot-export` – download buttons and their note
+- `#slot-share` – empty; share lane (end of the left column)
+- `#slot-gallery` – empty; between the main view and the panels below
+- `#slot-below` – shopping list + layer guide section
+
+## Voxel model
+
+`{ sx, sy, sz, grid: Int16Array, total, counts: Map<blockIndex, n> }`, `grid[(y*sz + z)*sx + x]`, `-1` = air. Front faces +Z (south).
+
+## Worker messages (`pipeline.worker.js`)
+
+Request (main -> worker):
+```
+{ id, rgba: Uint8ClampedArray w*h*4, w, h,
+  depth: { data: Float32Array (bigger = nearer), w, h, ver } | null,   // raw model output; ver changes per photo
+  alpha?: Uint8Array w*h,   // optional cutout mask; default = rgba alpha
+  opts: { palette, dither (0..1), maxDepth (blocks), cut (0..1), solid } }
+```
+Response (worker -> main): `{ id, model, mesh, ms: { model, mesh } }` or `{ id, error }`.
+`model.grid` and the `mesh` arrays are transferred. `mesh` is the output of `meshModel` (below).
+
+Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job runs only mark it dirty; when the reply lands the newest settings are sent. The worker also keeps only the newest request if several queue up. Replies for an older photo are dropped (`validFrom`).
+
+## Mesh (`mesh.js`)
+
+- `shadeTable(BLOCKS)` -> Float32Array of linear RGB per (block, face), Minecraft-style shade baked in (top 1.0, front/back 0.86, east/west 0.72, bottom 0.5).
+- `meshModel(m, table)` -> `{ pos, col, uv, idx, layerEnd }`. Only faces next to air. Faces are written layer by layer, so `layerEnd[y]` (index count) is where layer y ends.
+- `capFaces(m, top, table)` -> the top faces of layer `top` that a block above would hide; shown when the view is cut at `top`.
+
+## view3d.js
+
+`const view = createView(el)`
+- `view.setModel(m, mesh?)` – show a model; meshes on the main thread if `mesh` is not given.
+- `view.setLayer(n)` – show layers 1..n (draw range + cap; no re-mesh).
+- `view.frame()` – put the camera in front of the build. `view.resetFraming()` – re-frame on the next model (new photo).
+- `view.capture({ width, height, fps, seconds, path: 'swing'|'reveal', onFrame })` – renders a camera path at a fixed size, frame by frame, then restores the view. `onFrame(canvas, i, n)` is awaited after each render (draw it, make a `VideoFrame`, etc.); without it, returns an array of `ImageBitmap`.
+- `view.stream(fps)` – `canvas.captureStream(fps)` of the live view.
+- `view.onFrame(fn)` – called after every live render with the canvas; returns an unsubscribe function.
+- `view.renderer` – the `THREE.WebGLRenderer` (`view.renderer.domElement` is the canvas).
+
+## depth.js
+
+- `ensure(progress?)` – load the model once (WebGPU fp16, else WASM q8). `progress(loadedBytes, totalBytes)`.
+- `preloadWhenIdle(progress?)` – start `ensure` when the visitor is idle (for a lazy policy; boot still loads at once today).
+- `estimate(url)` -> `{ data, w, h }`. If inference fails on WebGPU, rebuilds on WASM q8 and retries once.
+
+## Timing
+
+Each applied build records `performance.measure('blockshot:build', { detail: { model, mesh, main, tris } })` (worker ms for model and mesh, main-thread ms to apply).
