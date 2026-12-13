@@ -9,6 +9,7 @@ import { parseMidi, writeMidi, arrange, describe, EXAMPLES, INSTRUMENTS, MAX_SEC
 import { layoutMachine, materials, viewModel, machineMesh, seconds } from './redstone.js';
 import { exportMachineDatapack, exportMachineMcpack, machineLitematic, machineSchem, machineInfo, machineSlug } from './export-redstone.js';
 import { stacks } from './core.js';
+import { saveFile } from './save.js'; // w17: one download helper
 
 const BP = 'https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1';
 const CSS = `#song{display:flex;flex-direction:column;gap:12px}
@@ -65,7 +66,11 @@ export function mountSong({ slot, view, stats, sheet, below }) {
   const prog = f => { $('songProg').style.width = (f * 100).toFixed(1) + '%'; };
 
   // ---------- input ----------
-  async function useNotes(notes, title) {
+  // w17: newest pick wins. Each pick (example, MIDI, audio) takes a number; a slow one that finishes after a later
+  // pick is dropped. Audio transcriptions run one at a time (one shared model), each waiting for the last.
+  let picks = 0, tx = Promise.resolve();
+  async function useNotes(notes, title, mine = ++picks) {
+    if (mine !== picks) return;
     stop();
     try {
       const a = arrange(notes), m = layoutMachine(a, { title });
@@ -80,44 +85,63 @@ export function mountSong({ slot, view, stats, sheet, below }) {
   }
   async function useFile(f) {
     if (!f) return;
+    const mine = ++picks;
     for (const b of sec.querySelectorAll('[data-ex]')) b.setAttribute('aria-pressed', 'false');
     const title = f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Song';
     const buf = new Uint8Array(await f.arrayBuffer());
     const isMidi = buf[0] === 0x4D && buf[1] === 0x54 && buf[2] === 0x68 && buf[3] === 0x64; // "MThd"
-    if (isMidi) { try { return useNotes(parseMidi(buf).notes, title); } catch (e) { return msg(`That MIDI file could not be read: ${e.message}`); } }
-    try { return useNotes(await transcribe(buf), title); } catch (e) { console.error(e); msg(`Could not turn that file into notes: ${e.message || e}. Try a MIDI file instead.`); }
+    if (isMidi) { try { return useNotes(parseMidi(buf).notes, title, mine); } catch (e) { return mine === picks && msg(`That MIDI file could not be read: ${e.message}`); } }
+    const run = tx.then(() => mine === picks ? transcribe(f, buf, mine) : null); // the model is shared: one clip at a time
+    tx = run.catch(() => {});
+    try { const notes = await run; if (notes) return useNotes(notes, title, mine); }
+    catch (e) { console.error(e); if (mine === picks) msg(`Could not turn that file into notes: ${e.message || e}. Try a MIDI file instead.`); }
   }
+  // w17: a whole song is decoded into memory before the 90 s cut (about 23 MB a minute), so long files are refused
+  // first, from the file's own length; phones get a shorter limit.
+  const phone = matchMedia('(pointer: coarse)').matches, MAX_FILE_SECONDS = phone ? 240 : 900, MAX_BYTES = phone ? 30e6 : 120e6;
+  const fileSeconds = f => new Promise(res => {
+    const a = new Audio(), url = URL.createObjectURL(f), done = v => { URL.revokeObjectURL(url); res(v); };
+    a.preload = 'metadata'; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(NaN); a.src = url;
+    setTimeout(() => done(NaN), 5000);
+  });
   // Audio -> notes with Basic Pitch: decode, mono 22050 Hz, at most MAX_SECONDS
-  async function transcribe(buf) {
-    msg('Reading the audio…'); prog(0.02);
+  async function transcribe(f, buf, mine) {
+    const say = (t, p) => { if (mine === picks) { msg(t); if (p != null) prog(p); } }; // a dropped pick says nothing
+    if (buf.length > MAX_BYTES) throw new Error(`the file is too big (${Math.round(buf.length / 1e6)} MB). Use a clip under ${MAX_BYTES / 1e6} MB`);
+    const dur = await fileSeconds(f);
+    if (dur > MAX_FILE_SECONDS) throw new Error(`the song is ${Math.round(dur / 60)} minutes long. Use a clip under ${MAX_FILE_SECONDS / 60} minutes (only the first ${MAX_SECONDS} s is used)`);
+    say('Reading the audio…', 0.02);
     const ac = new AudioContext();
     let audio;
     try { audio = await ac.decodeAudioData(buf.buffer); } catch { throw new Error('this browser cannot decode that audio file'); } finally { ac.close(); }
     const len = Math.min(audio.duration, MAX_SECONDS), off = new OfflineAudioContext(1, Math.ceil(len * 22050), 22050);
     const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start();
     const mono = (await off.startRendering()).getChannelData(0);
-    msg('Loading the note-finding model (Basic Pitch, about 1 MB, plus TensorFlow.js)…'); prog(0.08);
+    if (mine !== picks) return null;
+    say('Loading the note-finding model (Basic Pitch, about 1 MB, plus TensorFlow.js)…', 0.08);
     const BPm = await import(/* webpackIgnore: true */ `${BP}/+esm`);
     const bp = S.bp ??= new BPm.BasicPitch(`${BP}/model/model.json`); // the model loads once per page
     const frames = [], onsets = [], contours = [];
-    msg(`Listening for notes in ${len.toFixed(0)} s of audio…`);
-    await bp.evaluateModel(mono, (f, o, c) => { for (const r of f) frames.push(r); for (const r of o) onsets.push(r); for (const r of c) contours.push(r); }, p => prog(0.1 + 0.85 * p));
+    say(`Listening for notes in ${len.toFixed(0)} s of audio…`);
+    await bp.evaluateModel(mono, (f, o, c) => { for (const r of f) frames.push(r); for (const r of o) onsets.push(r); for (const r of c) contours.push(r); }, p => { if (mine === picks) prog(0.1 + 0.85 * p); });
+    if (phone) { S.bp = null; bp.model?.then?.(m => m.dispose?.()).catch(() => {}); } // w17: phones free the model's memory (it reloads from cache)
     const ev = BPm.noteFramesToTime(BPm.addPitchBendsToNoteEvents(contours, BPm.outputToNotesPoly(frames, onsets, 0.5, 0.3, 5)));
-    prog(1);
+    if (mine === picks) prog(1);
     if (!ev.length) throw new Error('no notes found in the audio');
     return ev.map(n => ({ t: n.startTimeSeconds, dur: n.durationSeconds, pitch: n.pitchMidi, vel: Math.max(1, Math.min(127, Math.round(n.amplitude * 127))), ch: 0, prog: 0, track: 0 }));
   }
   const drop = $('songDrop'), file = $('songFile');
   drop.addEventListener('click', () => file.click());
   drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });
-  file.addEventListener('change', () => useFile(file.files[0]));
+  file.addEventListener('change', () => { useFile(file.files[0]); file.value = ''; }); // w17: reset, so the same file again still fires
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); /* not also a photo drop */ drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
+  const exNotes = new Map(), exampleNotes = ex => exNotes.get(ex.id) ?? exNotes.set(ex.id, parseMidi(writeMidi(ex.song)).notes).get(ex.id); // parsed once
   function example(id = EXAMPLES[0].id) {
     const ex = EXAMPLES.find(e => e.id === id);
     for (const b of sec.querySelectorAll('[data-ex]')) b.setAttribute('aria-pressed', String(b.dataset.ex === id));
-    return useNotes(parseMidi(writeMidi(ex.song)).notes, ex.title);
+    return useNotes(exampleNotes(ex), ex.title);
   }
   sec.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => example(b.dataset.ex)));
 
@@ -176,24 +200,28 @@ export function mountSong({ slot, view, stats, sheet, below }) {
     for (const n of S.m.notes) voice(ac, out, n.inst, INSTRUMENTS[n.inst].base + n.note, t0 + (n.tick - 1) * TICK);
     S.out = out;
     $('songStop').disabled = false;
+    S.end = setTimeout(stop, ((S.m.ticks - 1) * TICK + 2) * 1000); // w17: the preview's last note has rung out: Stop goes off
     window.blockshotSongPreview = { notes: S.m.notes.length, seconds: S.m.ticks * TICK, startedAt: t0, state: ac.state };
   }
-  function stop() { for (const o of S.playing) try { o.stop(); } catch {} S.out?.disconnect(); S.playing = []; $('songStop').disabled = true; }
-  $('songPlay').addEventListener('click', async () => { await (S.ctx ??= new AudioContext()).resume(); play(); });
+  function stop() { clearTimeout(S.end); for (const o of S.playing) try { o.stop(); } catch {} S.out?.disconnect(); S.playing = []; $('songStop').disabled = true; }
+  $('songPlay').addEventListener('click', async () => {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* w17: iOS: play even with the silent switch on */ }
+    await (S.ctx ??= new AudioContext()).resume(); play();
+  });
   $('songStop').addEventListener('click', stop);
 
   // ---------- downloads ----------
-  function save(bytes, name) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([bytes])); a.download = name;
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }
+  const save = saveFile; // w17: save.js
   const how = steps => { const ol = $('songHow'); ol.innerHTML = steps.map(s => `<li>${esc(s)}</li>`).join(''); ol.hidden = false; };
-  $('songJava').addEventListener('click', async () => { const i = machineInfo(S.m).java; save(await exportMachineDatapack(S.m), i.file); how(i.steps); });
-  $('songBedrock').addEventListener('click', async () => { const i = machineInfo(S.m).bedrock; save(await exportMachineMcpack(S.m), i.file); how(i.steps); });
-  $('songLit').addEventListener('click', async () => { save(await machineLitematic(S.m), `blockshot-${machineSlug(S.m)}.litematic`); how(['Litematica: put the file in .minecraft/schematics and load it. The start button is at the front left; the front faces south.']); });
-  $('songSchem').addEventListener('click', async () => { save(await machineSchem(S.m), `blockshot-${machineSlug(S.m)}.schem`); how(['WorldEdit / FAWE / Axiom: //schem load, then //paste. The start button is at the front left; the front faces south.']); });
+  const dlBtn = (id, make) => $(id).addEventListener('click', async () => { // w17: a failed file says so here
+    const m = S.m;
+    try { const [bytes, file, steps] = await make(m); save(bytes, file); how(steps); }
+    catch (e) { console.error(e); how([`Could not make that file: ${e.message || e}`]); }
+  });
+  dlBtn('songJava', async m => { const i = machineInfo(m).java; return [await exportMachineDatapack(m), i.file, i.steps]; });
+  dlBtn('songBedrock', async m => { const i = machineInfo(m).bedrock; return [await exportMachineMcpack(m), i.file, i.steps]; });
+  dlBtn('songLit', async m => [await machineLitematic(m), `blockshot-${machineSlug(m)}.litematic`, ['Litematica: put the file in .minecraft/schematics and load it. The start button is at the front left; the front faces south.']]);
+  dlBtn('songSchem', async m => [await machineSchem(m), `blockshot-${machineSlug(m)}.schem`, ['WorldEdit / FAWE / Axiom: //schem load, then //paste. The start button is at the front left; the front faces south.']]);
 
   // ---------- build guide: each layer from above ----------
   function layerCanvas(m, y, cell) {

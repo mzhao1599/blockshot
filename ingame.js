@@ -3,6 +3,9 @@
 // Mounted by one marked line in app.js into #slot-export; see MODULES.md.
 import { litematic, schem } from './nbt.js';
 import { lock } from './lock.js';
+import { saveFile } from './save.js'; // w17: one download helper
+import { TARGETS, savedTarget, saveTarget } from './gamever.js';
+import { modelNeeds } from './export-common.js';
 
 // the no-mod exporters load on the first click, not at boot (most visitors never export)
 const java = () => import('./export-java.js'), bedrock = () => import('./export-bedrock.js');
@@ -35,32 +38,44 @@ const CSS = `
 .ig-steps code{font-size:13px;word-break:break-all;background:var(--bg);padding:1px 4px;border-radius:4px}
 .ig-steps button{width:auto;min-height:36px;margin-top:6px}
 .ig-more summary{cursor:pointer;font-size:14px;color:var(--mute);padding:4px 0}
-.ig-more .row button{font-size:14px;padding:0 6px}`;
+.ig-more .row button{font-size:14px;padding:0 6px}
+.ig-ver{display:flex;flex-direction:column;gap:4px}
+.ig-up{margin:0;font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.ig-up button{width:auto;min-height:36px;padding:0 10px}`;
 
-function download(bytes, name) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  a.download = name;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-}
-
-// slot: #slot-export. getModel() -> the voxel model on show (or null).
-export function mountInGame({ slot, getModel }) {
+// slot: #slot-export. getModel() -> the voxel model on show (or null). onTarget(): the "Which Minecraft" pick
+// changed (#mcver; app.js rebuilds). smoothable() -> the build has slabs and stairs on (the upgrade offer only then).
+// Returns refresh(busy): call whenever the model or the pick changes; busy = a rebuild for the new pick is on its
+// way, so the buttons wait for it (a tap meanwhile would save the build for the old pick).
+export function mountInGame({ slot, getModel, onTarget = () => {}, smoothable = () => true }) {
   const box = document.createElement('div');
   box.className = 'ig';
   box.innerHTML = `<style>${CSS}</style>
     <b class="ig-h" id="igH">Get it into Minecraft</b>
+    <label class="ig-ver">Which Minecraft do you play?<select id="mcver">${Object.entries(TARGETS).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select></label>
     <div class="row" role="group" aria-labelledby="igH">
-      <button class="go" data-f="java">Java<small>datapack, no mods</small></button>
+      <button class="go" data-f="java">Java<small class="ig-jv">datapack, no mods</small></button>
       <button class="go" data-f="bedrock">Bedrock<small>.mcpack, phone or PC</small></button>
     </div>
+    <p class="ig-up" hidden><span>Have Java 26.3 or newer?</span><button type="button">Use smoother edges</button></p>
     <div class="ig-steps" aria-live="polite" hidden></div>
     <details class="ig-more"><summary>More formats</summary>
       <div class="row"><button data-f="mcstructure">.mcstructure</button><button data-f="litematic">.litematic</button><button data-f="schem">.schem</button></div>
     </details>`;
   slot.prepend(box);
   const steps = box.querySelector('.ig-steps'), btns = [...box.querySelectorAll('button[data-f]')];
+  const sel = box.querySelector('#mcver'), up = box.querySelector('.ig-up'), jv = box.querySelector('.ig-jv');
+  sel.value = savedTarget();
+  const pick = t => { sel.value = t; saveTarget(t); steps.hidden = true; onTarget(t); };
+  sel.addEventListener('change', () => pick(sel.value));
+  up.querySelector('button').addEventListener('click', () => pick('java-26')); // the same build with 26.3's concrete and wool slabs
+  function refresh(busy = false) {
+    const m = getModel(), t = TARGETS[sel.value];
+    for (const x of btns) lock(x, 'retarget', busy);
+    // the version comes from the model's own cells (modelNeeds), never from the pick: the label matches pack.mcmeta
+    jv.textContent = busy ? 'updating for your game…' : m ? `datapack, works on ${modelNeeds(m).java} and newer` : 'datapack, no mods';
+    up.hidden = !t || t.bedrock || t.java === '26.3' || !smoothable();
+  }
   const para = (t, bold) => { const p = document.createElement('p'); if (bold) p.append(Object.assign(document.createElement('b'), { textContent: bold }), ': '); p.append(t); return p; };
 
   box.addEventListener('click', async e => {
@@ -72,7 +87,7 @@ export function mountInGame({ slot, getModel }) {
     try {
       const info = await f.info(m);
       await new Promise(r => setTimeout(r, 30)); // let the message paint before a big build is packed
-      download(await f.make(m), info.file);
+      saveFile(await f.make(m), info.file);
       const ol = document.createElement('ol');
       for (const s of info.steps) ol.append(Object.assign(document.createElement('li'), { textContent: s }));
       steps.replaceChildren(para(`saved ${info.file}. Now:`, f.title), ol);
@@ -87,4 +102,6 @@ export function mountInGame({ slot, getModel }) {
       console.error(err); steps.replaceChildren(para('Could not make that file: ' + (err.message || err)));
     } finally { for (const x of btns) lock(x, 'making', false); }
   });
+  refresh();
+  return { refresh };
 }

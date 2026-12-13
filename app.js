@@ -12,11 +12,15 @@ import * as cutout from './cutout.js'; // w3-likeness
 import { mountMuseum } from './museum.js'; // w11-museum
 import { MODES, isFlat } from './modes.js'; // w10-modes
 import { mapDatapack, mapInfo, mapPixels, TILE } from './mapart.js'; // w10-modes
-import { TARGETS, savedTarget, saveTarget } from './gamever.js'; // w5b-infra: "My Minecraft" picker
+import { saveFile } from './save.js'; // w17: one download helper
+import { lock } from './lock.js'; // w17: export buttons wait for a rebuild for a new game pick
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
-const status = t => { $('status').textContent = stopped ? STOPPED : t; }; // a dead builder outranks every other message
+const status = t => { // a dead builder outranks every other message. w17: in song mode a photo message is kept for the way back
+  t = stopped ? STOPPED : t;
+  if (S.song) S.photoStatus = t; else $('status').textContent = t;
+};
 const prog = f => { $('prog').style.width = (f * 100).toFixed(1) + '%'; };
 await new Promise(r => requestAnimationFrame(() => setTimeout(r))); // w5c: let the page paint before the 3D view and the example start
 const view = createView($('view'));
@@ -76,7 +80,7 @@ function pixels(W, H) {
   return px.data;
 }
 const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION (MODULES.md)
-let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0, sentDepth = false;
+let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0, sentDepth = false, sentTarget = null;
 function rebuild() {
   if (S.song) { S.stale = true; return; } // song mode owns the view; build when it hands it back
   if (!S.img || live.on) return; // the live mirror (live.js) owns the view while on
@@ -89,7 +93,7 @@ function rebuild() {
   const map = S.mode === 'map'; // w10-modes: map art = the whole photo at exactly 128 x 128 per map
   if (map) [W, H] = mapTiles().map(n => n * TILE);
   const rgba = map ? coverPixels(W, H) : pixels(W, H), depth = map ? null : subjectOn() ? S.cut.depth : S.depth; // before inFlight: a throw here must not wedge the queue
-  inFlight = ++jobs; sentAt = performance.now(); sentDepth = !!depth;
+  inFlight = ++jobs; sentAt = performance.now(); sentDepth = !!depth; sentTarget = $('mcver').value;
   worker.postMessage({
     id: inFlight, rgba, w: W, h: H, depth,
     opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked,
@@ -107,7 +111,7 @@ worker.onmessage = ({ data: r }) => {
   else if (r.id >= validFrom && !live.on && !S.song) { // a reply in flight when live or song mode started is dropped
     const t0 = performance.now();
     const wasTop = !S.m || S.layer >= S.m.sy;
-    S.m = r.model;
+    S.m = r.model; S.m.target = sentTarget; // w17: which game pick it was built for
     const lr = $('layerR'); lr.max = S.m.sy;
     if (wasTop) S.layer = S.m.sy;
     lr.value = Math.min(S.layer, S.m.sy);
@@ -119,10 +123,11 @@ worker.onmessage = ({ data: r }) => {
   }
   else if (r.id >= validFrom && S.song) S.stale = true; // dropped for song mode: build again on the way back
   if (dirty) rebuild();
+  syncExport(); // w17
 };
 const STOPPED = 'The block builder stopped (a file failed to load, or Blockshot was just updated). Reload the page to try again.';
 let stopped = false; // the worker failed to load or crashed: it will never reply
-worker.onerror = e => { console.error('pipeline worker', e.message || e); inFlight = 0; stopped = true; status(STOPPED); };
+worker.onerror = e => { console.error('pipeline worker', e.message || e); inFlight = 0; stopped = true; status(STOPPED); syncExport(); };
 
 const sizeRadios = document.querySelectorAll('[name=size]');
 const labels = () => {
@@ -138,12 +143,9 @@ for (const id of ['w', 'd', 'c', 't']) $(id).addEventListener('input', () => { l
 for (const r of sizeRadios) r.addEventListener('change', () => { $('w').value = r.value; labels(); rebuild(); });
 // w9-halfblocks: slabs and stairs on edges, on by default
 $('solid').closest('label').insertAdjacentHTML('afterend', '<label class="check"><input type="checkbox" id="smooth" checked> Smooth edges (slabs &amp; stairs)</label>');
-// ---------- w5b-infra: "My Minecraft" picker (gamever.js): which blocks a build may use; remembered ----------
-$('pal').closest('label').insertAdjacentHTML('beforebegin', `<label>My Minecraft<select id="mcver">${Object.entries(TARGETS).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select></label>`);
-$('mcver').value = savedTarget();
-$('mcver').addEventListener('change', () => { saveTarget($('mcver').value); rebuild(); });
-// ---------- end w5b-infra picker ----------
-for (const id of ['pal', 'solid', 'smooth']) $(id).addEventListener('change', rebuild);
+// w17: the "Which Minecraft do you play?" picker (#mcver) lives in the export sheet (ingame.js)
+for (const id of ['pal', 'solid']) $(id).addEventListener('change', rebuild);
+$('smooth').addEventListener('change', () => { rebuild(); syncExport(); }); // w17: the smoother-edges offer needs smooth on
 $('layerR').addEventListener('input', e => { S.layer = +e.target.value; if (S.m) { view.setLayer(S.layer); drawLayer(); } });
 
 // ---------- depth model (runs in the browser) ----------
@@ -222,18 +224,21 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 // a photo dropped anywhere on the page is used (the browser would otherwise open it and leave the page)
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
 addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
-addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
-addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) useFile(f); });
+const anyFile = f => { if (!f) return; if (S.song) songReady().then(api => api.useFile(f), console.error); else useFile(f); }; // w17: a song dropped in song mode is a song
+addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); anyFile(e.dataTransfer.files[0]); });
+addEventListener('paste', e => anyFile([...(e.clipboardData?.files || [])][0]));
 
 // ---------- export (ingame.js owns the buttons and install steps) ----------
-mountInGame({ slot: $('slot-export'), getModel: () => S.m });
-function saveBytes(bytes, name) { // w10-modes: the map-art download
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  a.download = name;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+// w17: the game pick is in the sheet. A new pick rebuilds; until that build is in, the downloads wait (a tap meanwhile
+// would save the build for the old pick). Derived from state on every change, never a lock left set: a rebuild that
+// never starts (song mode, live mirror, stopped builder) leaves nothing waiting.
+const ig = mountInGame({ slot: $('slot-export'), getModel: () => S.m, onTarget: () => { rebuild(); syncExport(); },
+  smoothable: () => $('smooth').checked && !isFlat(S.mode) });
+function syncExport() {
+  const busy = !!S.m && S.m.target !== $('mcver').value && !!(inFlight || dirty);
+  ig.refresh(busy); lock($('dlMap'), 'retarget', busy);
 }
+const saveBytes = saveFile; // w10-modes: the map-art download
 
 // ---------- w12-guide hook: printable survival guide button (all logic lives in guide.js) ----------
 mountGuide({
@@ -258,10 +263,11 @@ mountMuseum({
 // Song mode shares the main 3D view; its downloads live in the export sheet and its build guide below.
 // Loaded after the first frame (or on the first switch to song mode), so it never competes with first paint.
 let songP = null;
-const songReady = () => songP ??= import('./song-ui.js').then(M => {
+const songReady = () => songP ??= import('./song-ui.js').catch(e => { songP = null; throw e; }).then(M => { // w17: a failed load is retried next time
   const api = window.blockshotSong = M.mountSong({ slot: $('slot-song'), view, stats: $('stats'), sheet: $('sheetSong'), below: $('songBelow') }); // test handle
   new MutationObserver(() => { $('hearBtn').textContent = $('songStop').disabled ? '▶ Hear it' : '■ Stop'; })
     .observe($('songStop'), { attributes: true, attributeFilter: ['disabled'] });
+  $('hearBtn').disabled = false; // w17: off until the song controls exist
   return api;
 });
 // ---------- share (share.js owns #slot-share) ----------
@@ -429,6 +435,7 @@ function syncModes() {
   $('solid').closest('label').hidden = isFlat(m);
   $('smooth').closest('label').hidden = isFlat(m); // w9-halfblocks: flat builds stay full blocks
   $('mapBox').hidden = m !== 'map';
+  syncExport(); // w17: the smoother-edges offer is for statue and relief only
 }
 function setMode(v) { S.mode = v; document.querySelector(`[name=bmode][value=${v}]`).checked = true; syncModes(); labels(); }
 for (const r of document.querySelectorAll('[name=bmode]')) r.addEventListener('change', () => { S.exampleMode = false; setMode(r.value); rebuild(); });
@@ -477,18 +484,22 @@ async function setTop(v) {
   document.querySelector(`[name=topMode][value=${v}]`).checked = true;
   if (song === !!S.song) return;
   strip.select(song ? 'song' : S.exampleId);
-  if (song && live.on) await liveApi.stop();
+  // w17: the new state is set before any await, so a switch back while the live mirror stops is not lost (finding 9)
+  if (song) { S.photoStatus = $('status').textContent; S.photoStats = $('stats').textContent; }
   S.song = song;
   $('photoPanel').hidden = $('photoBelow').hidden = song;
   $('songPanel').hidden = $('songBelow').hidden = !song;
   $('shareBtn').hidden = song; $('hearBtn').hidden = !song; document.body.classList.toggle('song', song);
-  if (song) { S.photoStatus = $('status').textContent; S.photoStats = $('stats').textContent; status('Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.'); }
-  else if (S.photoStatus) status(S.photoStatus);
+  // photo messages that came during song mode were kept in S.photoStatus (status()); the newest one shows on the way back
+  $('status').textContent = song ? 'Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.' : S.photoStatus || '';
   view.resetFraming();
-  const api = await songReady();
+  if (song && live.on) await liveApi.stop();
+  let api = null;
+  try { api = await songReady(); } catch (e) { console.error(e); }
   if (S.song !== song) return; // switched again meanwhile
+  if (song && !api) { await setTop('photo'); $('status').textContent = 'Song mode could not load (a file did not download). Check your connection, then tap Song again.'; return; }
   if (song) { view.setLayer(Infinity); api.activate(); }
-  else { api.deactivate(); if (S.stale || !S.m) { S.stale = false; rebuild(); } else { view.setModel(S.m, S.mesh); $('stats').textContent = S.photoStats; } view.setLayer(S.layer); } // nothing changed meanwhile: show the last build again
+  else { api?.deactivate(); if (S.stale || !S.m) { S.stale = false; rebuild(); } else { view.setModel(S.m, S.mesh); $('stats').textContent = S.photoStats; } view.setLayer(S.layer); } // nothing changed meanwhile: show the last build again
 }
 for (const r of document.querySelectorAll('[name=topMode]')) r.addEventListener('change', () => setTop(r.value));
 const sheet = $('sheet');
@@ -505,10 +516,10 @@ $('shareBtn').addEventListener('click', () => {
   if (!go.disabled && sheet.querySelector('#shareOut').style.display === 'none') go.click(); // one tap: the clip starts at once
 });
 $('sheetX').addEventListener('click', () => sheet.close());
-$('hearBtn').addEventListener('click', () => $($('songStop').disabled ? 'songPlay' : 'songStop').click());
+$('hearBtn').addEventListener('click', () => { const stop = $('songStop'); if (stop) $(stop.disabled ? 'songPlay' : 'songStop').click(); }); // w17: no-op until song-ui is mounted
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); }); // a tap on the backdrop closes it
 $('guideRow').addEventListener('click', e => { if (e.target.closest('#dlGuide')) sheet.close(); }, true); // the guide opens its own full-page view
-$('sheetGame').prepend($('dlMap'), $('mapHow')); // map art: the grid-snapping datapack leads the sheet
+$('slot-export').prepend($('dlMap'), $('mapHow')); // map art: the grid-snapping datapack leads the sheet. w17: inside #slot-export, so the live mirror's lock covers it
 
 // ---------- W6: gallery boot + depth-model load policy ----------
 // First paint shows a prebaked example (photo + stored model depth, no model download).
@@ -527,12 +538,14 @@ function firstBuild() {
   });
 }
 async function showExample(item) {
-  const mine = ++S.busy, pick = ++picked; // also cancels a running own-photo depth job or photo load
+  const pick = ++picked; // newest pick wins: also cancels a photo still loading
   if (live.on) await liveApi.stop();
-  S.exampleId = item.id; strip.select(item.id); setTop('photo');
+  setTop('photo'); strip.select(item.id);
   try {
     const { img, url, depth, mask } = await gallery.load(item);
-    if (mine !== S.busy || pick !== picked) return;
+    if (pick !== picked) return;
+    const mine = ++S.busy; // w17: only once the example is in, so a failed load leaves an own photo's depth job running
+    S.exampleId = item.id;
     const s = item.settings;
     $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid;
     if (S.url && S.url.startsWith('blob:')) URL.revokeObjectURL(S.url);
@@ -552,7 +565,10 @@ async function showExample(item) {
     rebuild();
   } catch (e) {
     console.error(e);
-    if (mine === S.busy && !S.img) useImage(starter());
+    if (pick !== picked) return;
+    if (!S.img) return useImage(starter());
+    strip.select(S.exampleId); // w17: back to what is on show, with a message
+    status("Couldn't load that example. Check your connection and tap it again.");
   }
 }
 const strip = gallery.mount($('view'), { onPick: showExample, onOwn: () => $('file').click(),
