@@ -57,7 +57,7 @@ echo "server: $(log | grep -o 'Version: [0-9.]*' | head -1)"
 { echo 'gamerule randomtickspeed 0'; echo 'gamerule domobspawning false'; echo 'gamerule maxcommandchainlength 1000000'
   python3 -c 'import json,sys
 for k, s in enumerate(json.load(open(sys.argv[1]))["squares"]):
-  print(f"tickingarea add {s[\"x0\"]} -60 {s[\"z0\"] - 2} {s[\"x0\"] + 127} -60 {s[\"z0\"] + 127} bsm{k}")' "$W/gen/expect.json"; } | send
+  print("tickingarea add %d -60 %d %d -60 %d bsm%d" % (s["x0"], s["z0"] - 2, s["x0"] + 127, s["z0"] + 127, k))' "$W/gen/expect.json"; } | send
 sleep 25
 { echo 'function bscheck/calib'; cat "$W/gen/place.txt"; } | send
 sleep 30
