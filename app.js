@@ -252,16 +252,16 @@ function showCut() {
   cv.width = Math.round(iw * k); cv.height = Math.round(ih * k);
   const g = cv.getContext('2d');
   g.drawImage(S.img, 0, 0, cv.width, cv.height);
-  if (S.cut.mask) {
-    g.fillStyle = '#000a'; g.fillRect(0, 0, cv.width, cv.height); // dim, then draw the subject on top at full brightness
-    const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
-    const cg = c.getContext('2d');
-    cg.drawImage(S.img, 0, 0, c.width, c.height);
-    cg.globalCompositeOperation = 'destination-in'; cg.drawImage(S.cut.mask.canvas, 0, 0, c.width, c.height);
-    g.drawImage(c, 0, 0);
-  }
-  if (aim) { g.strokeStyle = '#ff7a1a'; g.lineWidth = 3; g.beginPath(); g.arc(aim[0] * cv.width, aim[1] * cv.height, 12, 0, 7); g.stroke(); } // keyboard aim
+  if (!S.cut.mask) return drawAim(g, cv);
+  g.fillStyle = '#000a'; g.fillRect(0, 0, cv.width, cv.height); // dim, then draw the subject on top at full brightness
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+  const cg = c.getContext('2d');
+  cg.drawImage(S.img, 0, 0, c.width, c.height);
+  cg.globalCompositeOperation = 'destination-in'; cg.drawImage(S.cut.mask.canvas, 0, 0, c.width, c.height);
+  g.drawImage(c, 0, 0);
+  drawAim(g, cv);
 }
+function drawAim(g, cv) { if (aim) { g.strokeStyle = '#ff7a1a'; g.lineWidth = 3; g.beginPath(); g.arc(aim[0] * cv.width, aim[1] * cv.height, 12, 0, 7); g.stroke(); } } // keyboard aim
 let aim = null; // keyboard aim point (0..1 of the photo) on #cutView
 let cutVer = 0;
 function setMask(mask, on) {

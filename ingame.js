@@ -1,17 +1,18 @@
 // "Get it into Minecraft": one big button per edition (no mods needed), the mod formats under
 // "More formats". Each button saves its file and shows how to install it (the exporters' *Info().steps).
 // Mounted by one marked line in app.js into #slot-export; see MODULES.md.
-import { exportDatapack, datapackInfo } from './export-java.js';
-import { exportMcpack, mcpackInfo, exportMcstructure, mcstructureInfo } from './export-bedrock.js';
 import { litematic, schem } from './nbt.js';
 import { lock } from './lock.js';
 
+// the no-mod exporters load on the first click, not at boot (most visitors never export)
+const java = () => import('./export-java.js'), bedrock = () => import('./export-bedrock.js');
+
 const size = m => `${m.sx}x${m.sy}x${m.sz}`;
-// every format: title, bytes for model m, and { file, steps, command? } for the same m
+// every format: title, bytes for model m, and { file, steps, command? } for the same m (both may be async)
 const FORMATS = {
-  java: { title: 'Java Edition (no mods)', make: m => exportDatapack(m), info: m => datapackInfo(m) },
-  bedrock: { title: 'Bedrock Edition', make: m => exportMcpack(m), info: m => mcpackInfo(m) },
-  mcstructure: { title: 'Bedrock structure file', make: m => exportMcstructure(m), info: mcstructureInfo },
+  java: { title: 'Java Edition (no mods)', make: async m => (await java()).exportDatapack(m), info: async m => (await java()).datapackInfo(m) },
+  bedrock: { title: 'Bedrock Edition', make: async m => (await bedrock()).exportMcpack(m), info: async m => (await bedrock()).mcpackInfo(m) },
+  mcstructure: { title: 'Bedrock structure file', make: async m => (await bedrock()).exportMcstructure(m), info: async m => (await bedrock()).mcstructureInfo(m) },
   litematic: { title: 'Litematica mod (Java)', make: litematic, info: m => ({ file: `blockshot-${size(m)}.litematic`, steps: [
     'Needs the Litematica mod (Fabric).',
     'Put the file in the "schematics" folder inside your .minecraft folder.',
@@ -65,10 +66,11 @@ export function mountInGame({ slot, getModel }) {
   box.addEventListener('click', async e => {
     const b = e.target.closest('button[data-f]'), m = getModel();
     if (!b || b.disabled || !m) return;
-    const f = FORMATS[b.dataset.f], info = f.info(m); // the same m for bytes, file name and the /function name
+    const f = FORMATS[b.dataset.f]; // the same m for bytes, file name and the /function name
     for (const x of btns) lock(x, 'making');
     steps.hidden = false; steps.replaceChildren(para('Making your file…'));
     try {
+      const info = await f.info(m);
       await new Promise(r => setTimeout(r, 30)); // let the message paint before a big build is packed
       download(await f.make(m), info.file);
       const ol = document.createElement('ol');

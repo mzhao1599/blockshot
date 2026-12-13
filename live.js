@@ -81,7 +81,10 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
 
     r.worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION
     r.worker.onmessage = e => onBuilt(r, e.data);
-    r.worker.onerror = e => console.error('live worker', e.message || e);
+    r.worker.onerror = e => { // the builder failed to load or crashed: end live mode with a message, not a frozen view
+      console.error('live worker', e.message || e);
+      if (run === r) teardown(r).then(() => { rebuild(); status('Live mode stopped (a file failed to load). Reload the page to try again.'); });
+    };
     // exports, guide and share would save the old photo while the view shows the live build
     r.locked = [...document.querySelectorAll('#slot-export button, #shareGo')];
     for (const b of r.locked) lock(b, 'live');

@@ -65,7 +65,7 @@ export function createView(el) {
     controls.update(); renderer.render(scene, camera);
     for (const f of hooks) f(renderer.domElement);
   });
-  let sky = null, shooting = 0; // a theme change during a capture waits for it to end (no sky change mid-clip)
+  let sky = null, shooting = false; // a theme change during a capture waits for it to end (no sky change mid-clip)
   const setSky = () => { sky = new THREE.Color(getComputedStyle(el).backgroundColor); if (!shooting) scene.background = sky; };
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setSky);
   new MutationObserver(setSky).observe(document.documentElement, { attributes: true });
@@ -130,7 +130,7 @@ export function createView(el) {
     const n = Math.round(fps * seconds);
     cap3d ||= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     const cam = new THREE.PerspectiveCamera(camera.fov, width / height, 0.1, 5000);
-    shooting++;
+    shooting = true;
     if (background) scene.background = new THREE.Color(background);
     try {
       cap3d.setPixelRatio(1); cap3d.setSize(width, height, false);
@@ -147,7 +147,7 @@ export function createView(el) {
         await onFrame(cap3d.domElement, i, n);
       }
     } finally {
-      if (!--shooting) scene.background = sky; // the current theme's sky, even if it changed meanwhile
+      shooting = false; scene.background = sky; // the current theme's sky, even if it changed meanwhile (captures never overlap)
     }
   }
 

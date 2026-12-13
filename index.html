@@ -112,7 +112,7 @@ function oops(err) {
   const s = document.getElementById('status'), text = String(err && (err.message || err));
   if (!s || /ResizeObserver/.test(text)) return;
   s.textContent = err && err.userMessage ? err.userMessage
-    : /does not provide an export|dynamically imported module|Importing a module script failed|could not load/i.test(text) ? 'Blockshot was just updated, or a file failed to load. Reload the page.'
+    : /does not provide an export|import not found|binding name|dynamically imported module|Importing a module script failed|could not load/i.test(text) ? 'Blockshot was just updated, or a file failed to load. Reload the page.'
     : s.textContent === 'Loading…' ? 'Blockshot could not start. Reload the page; if that does not help, try another browser.'
     : 'Something went wrong (details in the browser console). If the page stops working, reload it.';
 }

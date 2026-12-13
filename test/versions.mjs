@@ -9,11 +9,12 @@ if (!/const VERSION = '[^']+'/.test(html)) fails.push('index.html: no VERSION co
 if (/<script type="module" src=/.test(html)) fails.push('index.html: app.js is loaded without ?v (static module script tag)');
 
 // every root module reachable from app.js (static imports, dynamic imports, workers)
+const IMPORT = /(?:from|import\s*\(?)\s*['"]\.\/([\w-]+\.js)['"]/g; // static or dynamic relative import
 const seen = new Set(), todo = ['app.js'], workers = new Set();
 while (todo.length) {
   const f = todo.pop(); if (seen.has(f) || !existsSync(new URL(f, root))) continue; seen.add(f);
   const src = read(f);
-  for (const [, dep] of src.matchAll(/(?:from|import\s*\(?)\s*['"]\.\/([\w-]+\.js)['"]/g)) todo.push(dep);
+  for (const [, dep] of src.matchAll(IMPORT)) todo.push(dep);
   for (const [, dep] of src.matchAll(/new URL\(\s*['"]\.\/([\w.-]+\.js)['"]/g)) { workers.add(f + ' -> ' + dep); todo.push(dep); }
 }
 for (const f of seen) {
@@ -34,7 +35,7 @@ for (const f of seen) if (f.endsWith('.worker.js') && /^import .* from ['"]\.\//
 const viaWorker = new Set(), wtodo = [...seen].filter(f => f.endsWith('.worker.js'));
 while (wtodo.length) {
   const f = wtodo.pop();
-  for (const [, dep] of read(f).matchAll(/(?:from|import\s*\(?)\s*['"]\.\/([\w-]+\.js)['"]/g)) if (!viaWorker.has(dep)) { viaWorker.add(dep); wtodo.push(dep); }
+  for (const [, dep] of read(f).matchAll(IMPORT)) if (!viaWorker.has(dep)) { viaWorker.add(dep); wtodo.push(dep); }
 }
 const direct = new Set([...seen].filter(f => f.endsWith('.worker.js')).flatMap(f => [...read(f).matchAll(/import\(['"]\.\/([\w-]+\.js)['"]\s*\+/g)].map(x => x[1])));
 const gap = [...viaWorker].filter(f => !direct.has(f));
