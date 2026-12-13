@@ -84,7 +84,14 @@ legacy = ver.startswith('1.20') or ver in ('1.21', '1.21.1', '1.21.2', '1.21.3',
 bad = []
 for _, x, y, z, lines in want:
     row = next((r for r in log.splitlines() if f'{x}, {y}, {z} has the following block data' in r), '')
-    if not row or not all(t in row for t in json.loads(lines) if t) or (not legacy and '"text"' in row): bad.append((x, y, z, lines.strip(), row[-160:]))
+    # the 4 messages exactly (test titles have no ", "): strip each element's quotes and, up to 1.21.4, its {"text":...}
+    m = re.search(r'messages: \[(.*)\]', row); got = []
+    for it in (m[1].split(', ') if m else []):
+        it = it[1:-1]
+        if legacy and it.startswith('{"text":"') and it.endswith('"}'): it = it[9:-2]
+        got.append(it)
+    w = json.loads(lines); w += [''] * (4 - len(w))
+    if got != w: bad.append((x, y, z, w, got, row[-160:]))
 print(f'signs read back: {len(want) - len(bad)} of {len(want)}', file=sys.stderr)
 for b in bad[:5]: print('  SIGNFAIL', b, file=sys.stderr)
 print('ok' if not bad else 'bad')
