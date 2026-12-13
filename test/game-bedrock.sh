@@ -9,7 +9,7 @@
 # allowed to accept it. The server binary is cached in $DATA (first run downloads it); the world is new each run.
 # BS_MUTATE=1 runs the negative control (bad ids + one shifted build); it must print GAME FAIL naming them.
 # w15: the build modes' mural and ground (test/make-modes.mjs, same photo) are cases too; their BS_MUTATE plants a
-# mirrored ground picture and shifts the first case's east-facing build.
+# ground .mcpack with its edge columns swapped and shifts the first case's east-facing build.
 # usage: ACCEPT_EULA=1 [BS_MUTATE=1] [PORT=19140] [DATA=test-out/bds-data] [PHOTO=<jpg>] [CASES="..."] test/game-bedrock.sh [workdir]
 set -euo pipefail
 cd "$(dirname "$0")/.."
