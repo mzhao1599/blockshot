@@ -89,7 +89,7 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     live.on = true;
     view.resetFraming(); view.setLayer(Infinity);
     btn.textContent = 'Stop live mirror'; btn.disabled = false;
-    try { r.pipe = await ensure((l, t) => status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`)); }
+    try { r.pipe = await ensure((l, t) => t && status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`)); }
     catch { await teardown(r); rebuild(); status('The depth AI could not load here, so live mode is off.'); return; }
     if (r.stopped) return;
     status('Live! Move around. Tap Freeze to turn this moment into a full build.');

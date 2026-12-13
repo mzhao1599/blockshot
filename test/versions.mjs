@@ -29,5 +29,15 @@ for (const w of workers) {
 // inside the worker, imports must be versioned from its own URL (no import map there)
 for (const f of seen) if (f.endsWith('.worker.js') && /^import .* from ['"]\.\//m.test(read(f))) fails.push(`${f}: static relative import (unversioned in a worker)`);
 
+// modules a worker reaches through another module (core.js -> palette.js) can't carry ?v: there is no import
+// map in a worker. They rely on the host's Cache-Control: no-cache (MODULES.md). Listed, not failed.
+const viaWorker = new Set(), wtodo = [...seen].filter(f => f.endsWith('.worker.js'));
+while (wtodo.length) {
+  const f = wtodo.pop();
+  for (const [, dep] of read(f).matchAll(/(?:from|import\s*\(?)\s*['"]\.\/([\w-]+\.js)['"]/g)) if (!viaWorker.has(dep)) { viaWorker.add(dep); wtodo.push(dep); }
+}
+const direct = new Set([...seen].filter(f => f.endsWith('.worker.js')).flatMap(f => [...read(f).matchAll(/import\(['"]\.\/([\w-]+\.js)['"]\s*\+/g)].map(x => x[1])));
+const gap = [...viaWorker].filter(f => !direct.has(f));
+if (gap.length) console.log('note: unversioned inside the worker (rely on no-cache):', gap.join(', '));
 console.log(fails.length ? 'FAIL\n' + fails.join('\n') : `ok: ${seen.size} modules reachable, all versioned`);
 process.exit(fails.length ? 1 : 0);

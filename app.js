@@ -11,7 +11,7 @@ import * as cutout from './cutout.js'; // w3-likeness
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
-const status = t => { $('status').textContent = t; };
+const status = t => { $('status').textContent = stopped ? STOPPED : t; }; // a dead builder outranks every other message
 const prog = f => { $('prog').style.width = (f * 100).toFixed(1) + '%'; };
 const view = createView($('view'));
 
@@ -59,6 +59,7 @@ const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.u
 let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0, sentDepth = false;
 function rebuild() {
   if (!S.img || live.on) return; // live mirror owns the view while on (live.js)
+  if (stopped) return status(STOPPED);
   if (inFlight) { dirty = true; return; }
   dirty = false;
   const src = source(), iw = src.naturalWidth || src.width, ih = src.naturalHeight || src.height;
@@ -91,7 +92,9 @@ worker.onmessage = ({ data: r }) => {
   }
   if (dirty) rebuild();
 };
-worker.onerror = e => { console.error('pipeline worker', e.message || e); inFlight = 0; status('The block builder stopped. Reload the page to try again.'); };
+const STOPPED = 'The block builder stopped (a file failed to load). Reload the page to try again.';
+let stopped = false; // the worker failed to load or crashed: it will never reply
+worker.onerror = e => { console.error('pipeline worker', e.message || e); inFlight = 0; stopped = true; status(STOPPED); };
 
 const labels = () => {
   $('wv').textContent = $('w').value;
@@ -104,7 +107,7 @@ $('layerR').addEventListener('input', e => { S.layer = +e.target.value; if (S.m)
 
 // ---------- depth model (runs in the browser) ----------
 let waitingFor = 0; // W6: show download progress only while a photo is waiting for the model
-const onModelProgress = (l, t) => { if (waitingFor !== S.busy) return; prog(l / t); status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`); };
+const onModelProgress = (l, t) => { if (waitingFor !== S.busy || !t) return; prog(l / t); status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`); };
 async function runDepth() {
   const mine = ++S.busy;
   try {
@@ -269,7 +272,7 @@ function setMask(mask, on) {
 async function runCutout(mine) {
   S.cut = { on: false }; showCut(); cutHint('Finding the subject…');
   try {
-    await cutout.ensure((l, t) => { prog(l / t); status(`Downloading the cutout AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`); });
+    await cutout.ensure((l, t) => { if (!t) return; prog(l / t); status(`Downloading the cutout AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`); });
     if (mine !== S.busy) return;
     status('Finding the subject…');
     const r = await cutout.auto(S.url, S.depth);

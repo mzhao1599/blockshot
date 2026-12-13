@@ -11,11 +11,23 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `mesh.js` | voxel model -> exposed-face mesh arrays (pure) | used by the worker and view3d |
 | `pipeline.worker.js` | module Web Worker: match + voxelize + mesh | message shape below |
 | `view3d.js` | three.js scene, framing, layer clipping, capture | API below |
-| `share.js` | share clip (MP4 via WebCodecs + mp4-muxer, WebM fallback), PNG cards, share/download/copy | `mountShare(slot, { view, get })` |
+| `share.js` | share clip (MP4 via WebCodecs + mp4-muxer, WebM fallback), PNG cards, share/download/copy | `mountShare(slot, { view, get })` -> `{ setReady(ok) }`; app.js turns share on only when the build on show has depth (or depth can't come) |
 | `config.js` | `SITE_URL`, the one place the site address lives | |
 | `depth.js` | depth model load + run | API below |
 | `live.js` | live webcam mirror: camera, per-frame depth + build, Freeze, Stop | API below |
+| `ingame.js` | "Get it into Minecraft": Java datapack and Bedrock .mcpack buttons, .mcstructure/.litematic/.schem under "More formats"; each saves its file and shows its install steps (exporters' `*Info().steps`) | `mountInGame({ slot, getModel })`, one line in app.js |
+| `lock.js` | `lock(button, reason, on)`: a button is enabled only while no reason holds it (live, share busy, depth not ready, export busy) | use it instead of setting `.disabled` on a button another module may also switch off |
 | `cutout.js` | subject cutout model (SlimSAM, Apache-2.0), auto prompt + tap to pick, masked crop | API below |
+
+## Versioned module URLs (no build step)
+
+`index.html` has one `VERSION` constant and a `MODULES` list. An inline script turns them into an import map (`./x.js` -> `./x.js?v=VERSION`) and loads `app.js?v=VERSION`, so every module a page loads, static or lazy, comes from one deploy.
+- **Bump `VERSION` on every deploy** (any string that changes, e.g. the date plus a counter: `2026-12-13.2`).
+- **A new module file goes into `MODULES`**, or it loads unversioned. `node test/versions.mjs` fails on any module reachable from app.js that is missing (run it before merging).
+- Workers have no import map: `app.js`/`live.js` create the worker as `pipeline.worker.js` + their own `?v`, and the worker imports `core.js`/`mesh.js` with the same `?v` (dynamic imports, handler set first). Modules those import in turn (today `palette.js` via `core.js`) are fetched unversioned inside the worker; the versions test lists them. Host the site with `Cache-Control: no-cache` (revalidate) on `.js` and `index.html` so those stay fresh too.
+- A tab opened before a deploy can still lazily fetch a newer file; the safety net then says "Blockshot was just updated… Reload the page."
+
+The same inline script is the page-wide safety net: any uncaught error or rejection writes a plain message to `#status` (never stuck on "Loading…"). An error with `userMessage` (e.g. no WebGL, thrown by `createView`) shows that text.
 
 ## Mount slots (index.html)
 
@@ -23,7 +35,7 @@ Each is a `<div>` with `display:contents`, so it adds no box and no gap; render 
 
 - `#slot-input` – photo drop zone and sample button
 - `#slot-controls` – sliders, palette, solid back
-- `#slot-export` – download buttons and their note
+- `#slot-export` – "Get it into Minecraft" (ingame.js, prepended), then `#guideRow` (printable guide button)
 - `#slot-share` – empty; share lane (end of the left column)
 - `#slot-gallery` – empty; between the main view and the panels below
 - `#slot-below` – shopping list + layer guide section
@@ -63,7 +75,7 @@ In statue mode `sz` is back + front thickness: z < center plane is the back half
 - `view.setModel(m, mesh?)` – show a model; meshes on the main thread if `mesh` is not given.
 - `view.setLayer(n)` – show layers 1..n (draw range + cap; no re-mesh).
 - `view.frame()` – put the camera in front of the build. `view.resetFraming()` – re-frame on the next model (new photo).
-- `view.capture({ width, height, fps, seconds, path, background?, onFrame })` – renders a camera path at a fixed size, frame by frame, on its own hidden canvas (the live view just freezes), then restores the user's layer. `path(k, i, n) -> { angle, layer, zoom? }` gives the camera angle in radians from straight-on front, the share of layers shown (0..1, 0 = none) and an optional zoom (>1 = closer) per frame, `k = i/(n-1)`. `background` (CSS color) replaces the sky for this capture only. `onFrame(canvas, i, n)` is awaited after each render (draw it, make a `VideoFrame`, etc.; read the canvas before your first `await`).
+- `view.capture({ width, height, fps, seconds, path, background?, onFrame })` – captures run one at a time (a second call waits for the first; they share one hidden canvas). Renders a camera path at a fixed size, frame by frame, on its own hidden canvas (the live view just freezes), then restores the user's layer. `path(k, i, n) -> { angle, layer, zoom? }` gives the camera angle in radians from straight-on front, the share of layers shown (0..1, 0 = none) and an optional zoom (>1 = closer) per frame, `k = i/(n-1)`. `background` (CSS color) replaces the sky for this capture only; a theme change during a capture is applied when it ends. `onFrame(canvas, i, n)` is awaited after each render (draw it, make a `VideoFrame`, etc.; read the canvas before your first `await`).
 - `view.hold(async fn)` – freezes the build while `fn` runs (several captures in a row): `setModel`/`setLayer` calls meanwhile are kept and applied when the last hold ends. `capture` holds on its own.
 - `view.stream(fps)` – `canvas.captureStream(fps)` of the live view.
 - `view.onFrame(fn)` – called after every live render with the canvas; returns an unsubscribe function.
@@ -74,10 +86,11 @@ In statue mode `sz` is back + front thickness: z < center plane is the back half
 - `ensure(progress?)` – load the model once (WebGPU fp16, else WASM q8). `progress(loadedBytes, totalBytes)`.
 - `preloadWhenIdle(progress?)` – start `ensure` when the visitor is idle (for a lazy policy; boot still loads at once today).
 - `estimate(url)` -> `{ data, w, h }`. If inference fails on WebGPU, rebuilds on WASM q8 and retries once.
+- `retain()` -> `letGo()`: keeps the model loaded while a caller runs it directly (live mirror); `release()` (the 90 s idle free, or app.js on phones before the cutout model loads) does nothing until every holder lets go.
 
 ## live.js
 
-`mountLive({ slot, view, useImage, rebuild, status, live })` adds the "Live mirror" button to `slot` and returns `{ start, stop, freeze, stats, tune, gpu, running }` (test handle `window.blockshotLive`). Mounted by the one marked block at the end of `app.js`; while `live.on` is true, `app.js` does not apply its own builds to the view, and Stop calls `rebuild()`.
+`mountLive({ slot, view, useImage, rebuild, status, live })` adds the "Live mirror" button to `slot` and returns `{ start, stop, freeze, stats, tune, gpu, running }` (test handle `window.blockshotLive`). Mounted by the one marked block at the end of `app.js`; while `live.on` is true, `app.js` does not apply its own builds to the view, and Stop calls `rebuild()`. While on, it locks `#slot-export` buttons and `#shareGo` (lock.js reason `live`); a photo, paste, drop, sample or gallery pick stops live first.
 - Per video frame (`requestVideoFrameCallback`, else rAF): mirrored frame -> depth at 252 wide (steps down to 182/126 if slow) -> EMA -> its own `pipeline.worker.js` instance at 64 blocks wide. A busy stage skips frames; nothing queues.
 - Depth calls `(await ensure()).model({ pixel_values })` directly (the pipeline object `ensure()` resolves to). If that shape is missing or throws, it falls back to `estimate(canvas)`.
 - Freeze: 3-2-1 countdown, full-resolution mirrored frame -> `useImage(blobURL)` (the normal photo flow). Stop/Freeze stop every camera track and terminate the worker.

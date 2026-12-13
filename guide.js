@@ -269,8 +269,8 @@ export function buildGuide(model, BLOCKS, opts = {}) {
 }
 
 // ---------- browser side: button + in-page print overlay ----------
-export function openOverlay(html, doc = document) {
-  const wrap = doc.createElement('div'), back = doc.activeElement;
+export function openOverlay(html, doc = document, back = doc.activeElement) { // back: gets focus again on close
+  const wrap = doc.createElement('div');
   wrap.id = 'guide-overlay';
   wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', 'Build guide');
   wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#222;display:flex;flex-direction:column';
@@ -314,7 +314,7 @@ export function mountGuide({ slot, getModel, getPhoto, getRender, BLOCKS }) {
       let render = null;
       try { render = getRender ? await getRender() : null; } catch (e) { console.error('guide render', e); }
       const g = buildGuide(m, BLOCKS, { photo: ph ? shrink(ph, 900) : null, render });
-      openOverlay(g.html);
+      openOverlay(g.html, document, btn);
     } finally { lock(btn, 'busy', false); btn.textContent = 'Printable guide'; }
   });
   return btn;
