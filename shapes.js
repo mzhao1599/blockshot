@@ -188,6 +188,9 @@ export function shapeModel(m, { palette = 'cheap', version = '1.20.1', tol = TOL
   // below the model is the ground the build stands on
   const solid = (x, y, z) => y < 0 || (x < 0 || z < 0 || x >= sx || y >= sy || z >= sz ? false : !out[(y * sz + z) * sx + x]);
   const open = (x, y, z) => !solid(x, y, z);
+  // a cut that touches cell (X, y, Z) opens no new path from it: it is solid, or the air there already meets
+  // the air above it and (stairs) the air on the open side
+  const sealed = (X, y, Z, v, dx, dz) => solid(X, y, Z) || (open(X, y + v, Z) && (!dx && !dz || open(X - dx, y, Z - dz)));
   const voidAt = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz && grid[(y * sz + z) * sx + x] < 0 && !out[(y * sz + z) * sx + x];
   for (let y = 0, i = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++, i++) {
     const b = grid[i];
@@ -200,13 +203,19 @@ export function shapeModel(m, { palette = 'cheap', version = '1.20.1', tol = TOL
     for (const f of ORDER) { // east, west first: the silhouette seen from the front
       const [dx, dz] = DIR[f];
       if (!solid(x + dx, y, z + dz) || !open(x - dx, y, z - dz)) continue;
+      // the cut-away quarter also touches the two cells beside it (across the slope); where one is air, the
+      // cut must not tunnel from it to the air above or on the open side (a hole through a one-thick relief)
+      if (!sealed(x + dz, y, z + dx, v, dx, dz) || !sealed(x - dz, y, z - dx, v, dx, dz)) continue;
       const score = (solid(x + dx, y + v, z + dz) ? 2 : 0) + (solid(x - dx, y - v, z - dz) ? 2 : 0) + (dx ? 1 : 0);
       if (score > 1 && score > bs) { bs = score; best = f; }
     }
     let s = 0;
     if (best >= 0) s = stairCode(best, half);
     else if ((open(x + 1, y, z) && open(x - 1, y, z) && solid(x + 1, y - v, z) && solid(x - 1, y - v, z))
-      || (open(x, y, z + 1) && open(x, y, z - 1) && solid(x, y - v, z + 1) && solid(x, y - v, z - 1))) s = half ? SLAB_TOP : SLAB_BOTTOM;
+      || (open(x, y, z + 1) && open(x, y, z - 1) && solid(x, y - v, z + 1) && solid(x, y - v, z - 1))) {
+      // the cut-away half touches all four sides: each open one must already reach the air above
+      if (DIR.every(([dx, dz]) => sealed(x + dx, y, z + dz, v, 0, 0))) s = half ? SLAB_TOP : SLAB_BOTTOM;
+    }
     if (!s || (s > 2 && !HALF[sub[b]].stairs)) continue;
     shape[i] = s;
     if (sub[b] !== b) { // recolor in place: decisions read only air/solid, which a recolor keeps

@@ -78,7 +78,11 @@ export function usedBlocks(m) {
     const s = shape[i], k = grid[i] * 64 + s;
     if (grid[i] >= 0 && s && !pair.has(k)) { pair.set(k, states.length); states.push([grid[i], s]); }
   }
-  const at = (b, s = 0) => s ? pair.get(b * 64 + s) : slot[b];
+  const at = (b, s = 0) => {
+    const k = s ? pair.get(b * 64 + s) : slot[b];
+    if (k === undefined || k < 0) throw new Error(`block ${b} shape ${s} not in this palette (turned model? take its own usedBlocks)`);
+    return k;
+  };
   return { blocks, slot, states, at };
 }
 
