@@ -1,33 +1,50 @@
 // Module worker: pixels -> blocks -> voxel model -> mesh, off the main thread.
 // Message shapes are documented in MODULES.md.
-import { BLOCKS, matchBlocks, voxelize, normalizeDepth, resample } from './core.js';
+import { BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample } from './core.js';
 import { meshModel, shadeTable } from './mesh.js';
 
 const table = shadeTable(BLOCKS);
-let cache = { key: '', v: null }; // normalized depth at the last W x H
+// Per photo + size + mask: cleaned mask, smoothed depth, statue body shape. Sliders reuse it.
+let cache = { key: '', v: null };
 
 // app.js keeps one job in flight and sends only the newest settings, so jobs never queue here.
 self.onmessage = e => run(e.data);
 
-function depthAt(d, W, H) {
-  if (!d) return null;
-  const key = d.ver + ':' + W + 'x' + H;
-  if (cache.key !== key) cache = { key, v: normalizeDepth(resample(d.data, d.w, d.h, W, H)) };
+function prep(rgba, W, H, d, alpha, opts) {
+  // no depth yet: never reuse (two same-size photos would share a mask)
+  const key = d ? d.ver + ':' + W + 'x' + H + ':' + (opts.subject || 0) + ':' + (alpha ? 'a' : '') : '';
+  if (key && cache.key === key) return cache.v;
+  if (!alpha) { alpha = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) alpha[p] = rgba[p * 4 + 3]; }
+  // a cut-out subject keeps pixels at 1/3 coverage so thin legs and ears survive the downscale
+  const thr = opts.subject ? 80 : 128, mask = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p++) mask[p] = alpha[p] >= thr ? 1 : 0;
+  if (opts.subject) cleanMask(mask, W, H);
+  let depth = null;
+  if (d) depth = smoothDepth(normalizeDepth(resample(d.data, d.w, d.h, W, H), mask), rgba, mask, W, H);
+  cache = { key, v: { mask, depth, shape: null } }; // shape: statue body, filled on first statue build
   return cache.v;
 }
 
 function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
   try {
     const t0 = performance.now();
-    if (!alpha) { alpha = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) alpha[p] = rgba[p * 4 + 3]; }
-    const keep = new Uint8Array(W * H);
-    for (let p = 0; p < W * H; p++) keep[p] = alpha[p] >= 128 ? 1 : 0;
-    const nd = depthAt(dsrc, W, H);
-    const depth = nd || new Float32Array(W * H).fill(1);
-    const cut = nd ? opts.cut : 0;
-    for (let p = 0; p < W * H; p++) if (depth[p] < cut) keep[p] = 0;
-    const blocks = matchBlocks(rgba, keep, W, H, opts.palette, opts.dither);
-    const model = voxelize({ blocks, depth, alpha, w: W, h: H, maxDepth: nd ? opts.maxDepth : 0, cutoff: cut, solid: opts.solid });
+    const pre = prep(rgba, W, H, dsrc, alpha, opts), { mask, depth: nd } = pre;
+    let model;
+    if (opts.subject && opts.statue) {
+      const shape = pre.shape || (pre.shape = inflate(mask, W, H));
+      const blocks = matchBlocks(rgba, mask, W, H, opts.palette, opts.dither);
+      const flat = opts.dither > 0 ? matchBlocks(rgba, mask, W, H, opts.palette, 0) : blocks;
+      const dark = matchBlocks(rgba, mask, W, H, opts.palette, 0, 0.82);
+      model = voxelizeStatue({ blocks, flat, dark, depth: nd, mask, shape, w: W, h: H, scale: opts.maxDepth / 20, solid: opts.solid });
+    } else {
+      const keep = Uint8Array.from(mask); // the depth cut below edits it
+      const depth = nd || new Float32Array(W * H).fill(1);
+      const cut = nd && !opts.subject ? opts.cut : 0;
+      for (let p = 0; p < W * H; p++) if (depth[p] < cut) keep[p] = 0;
+      const blocks = matchBlocks(rgba, keep, W, H, opts.palette, opts.dither);
+      model = voxelize({ blocks, depth, alpha: keep.map(v => v * 255), w: W, h: H, maxDepth: nd ? opts.maxDepth : 0, cutoff: cut, solid: opts.solid });
+    }
+    removeIslands(model);
     const t1 = performance.now();
     const mesh = meshModel(model, table);
     const t2 = performance.now();

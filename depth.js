@@ -3,7 +3,8 @@
 const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
 const ID = 'onnx-community/depth-anything-v2-small';
 
-let modelP = null, device = null, onProgress = () => {};
+let modelP = null, device = null, onProgress = () => {}, idle = 0;
+const IDLE_MS = 90000; // free the model after this long unused (phones); the next photo reloads it from the browser cache
 // start loading on `dev`; a failed load is forgotten so the next call retries
 const start = dev => { modelP = load(dev); modelP.catch(() => { modelP = null; }); return modelP; };
 
@@ -30,6 +31,7 @@ async function load(dev) {
 // Load the model once (WebGPU fp16, else WASM q8). progress(loadedBytes, totalBytes).
 export function ensure(progress) {
   if (progress) onProgress = progress;
+  clearTimeout(idle);
   return modelP || start(navigator.gpu ? 'webgpu' : 'wasm');
 }
 
@@ -51,6 +53,16 @@ export async function estimate(src) {
     model = await start('wasm');
     out = await model(src);
   }
+  clearTimeout(idle);
+  idle = setTimeout(release, IDLE_MS);
   const d = out.depth;
   return { data: Float32Array.from(d.data), w: d.width, h: d.height };
+}
+
+// Free the model's memory now; ensure() loads it again when needed.
+export async function release() {
+  clearTimeout(idle);
+  const p = modelP;
+  modelP = null;
+  if (p) try { await (await p).dispose(); } catch { /* already gone */ }
 }
