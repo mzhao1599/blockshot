@@ -11,7 +11,7 @@
 //                            so the example opens as a statue with no model download
 // mode: the Build-as mode it opens in. what: the share title word ("My <what> in Minecraft").
 // Settings are slider values only; the palette is whatever the visitor has picked.
-// Re-bake: depth with tools/bake (README in its files); masks and the song thumbnail with test/browser.mjs.
+// Re-bake: depth with tools/bake (README in its files); masks with test/browser.mjs.
 
 export const ITEMS = [ // order = strip order; the first one is shown on arrival
   { id: 'bulldog', title: 'Bulldog', what: 'bulldog', mode: 'statue', mask: true, credit: { author: 'Asmadeus', licence: 'Public domain', url: 'https://commons.wikimedia.org/wiki/File:Clyde_The_Bulldog.jpg' }, settings: { w: 96, d: 20, c: 25, t: 60, solid: false } },
@@ -97,7 +97,6 @@ const CSS = `
 .gal-row img{display:block;height:84px;width:auto;max-width:150px;object-fit:cover}
 .gal-row span{position:absolute;left:0;right:0;bottom:0;font-size:12px;line-height:1.2;padding:3px 6px;background:#000a;color:#fff;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gal-row .own{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:88px;width:120px;padding:0 10px;background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;line-height:1.2;border:0}
-.gal-row .song span{background:#3a1d6ecc}
 .gal-row .own b{font-size:26px;line-height:1}
 .gal-credit{font-size:13px;color:var(--mute);margin:0 2px}
 .gal-credit a{color:inherit}
@@ -105,10 +104,10 @@ const CSS = `
 `;
 
 // Draw the strip right under the 3D view `view`, so examples and "Try your own photo" are on the first screen.
-// onPick(item) when an example is chosen; onOwn() for "Try your own photo"; onSong() for the song card
+// onPick(item) when an example is chosen; onOwn() for "Try your own photo"
 // (second in the strip, so it shows on a phone's first screen).
-// Returns { select(id | null) } to mark the item on show (null = the visitor's own photo, 'song' = the song card).
-export function mount(view, { onPick, onOwn, onSong }) {
+// Returns { select(id | null) } to mark the item on show (null = the visitor's own photo).
+export function mount(view, { onPick, onOwn }) {
   const style = document.createElement('style'); style.textContent = CSS;
   const box = document.createElement('section'); box.className = 'gal'; box.setAttribute('aria-label', 'Example builds');
   const row = document.createElement('div'); row.className = 'gal-row';
@@ -126,12 +125,6 @@ export function mount(view, { onPick, onOwn, onSong }) {
     b.append(img, s);
     b.addEventListener('click', () => onPick(it));
     btns.set(it.id, b); row.append(b);
-    if (it === ITEMS[0] && onSong) { // the song example card
-      const sb = document.createElement('button'); sb.type = 'button'; sb.className = 'song'; sb.title = 'Song → note-block machine';
-      sb.innerHTML = `<img src="${file('song', '-t.webp')}" alt="" decoding="async" loading="lazy"><span>🎵 Song</span>`;
-      sb.addEventListener('click', onSong);
-      btns.set('song', sb); row.append(sb);
-    }
   }
   box.append(style, row, credit);
   view.after(box);
@@ -140,7 +133,7 @@ export function mount(view, { onPick, onOwn, onSong }) {
       for (const [k, b] of btns) b.setAttribute('aria-pressed', String(k === id));
       const it = ITEMS.find(x => x.id === id);
       credit.textContent = '';
-      if (!it) { if (id === 'song') credit.textContent = 'Example: Ode to Joy (Beethoven, public domain) as a note-block machine.'; return; }
+      if (!it) return;
       const a = document.createElement('a'); a.href = it.credit.url; a.target = '_blank'; a.rel = 'noopener';
       a.textContent = `${it.title}: photo by ${it.credit.author}, ${it.credit.licence}`;
       credit.append('Example: ', a);

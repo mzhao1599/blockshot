@@ -2,7 +2,6 @@
 //   node test/browser.mjs timing|warm <url> [runs]     first-paint marks (cache off | after one priming load, then about:blank), 375x812 phone + 1280x800 desktop
 //   PHOTO=<jpg> node test/browser.mjs shots <url> <outdir>   screenshots of the proof states at both sizes (PHOTO: own-photo build)
 //   node test/browser.mjs og <url> <out.png>            1200x630 social card from a real build render (our own renderer)
-//   node test/browser.mjs songthumb <url> <out.webp>    gallery thumbnail of the example song machine
 //   node test/browser.mjs model <url?probe> <out.json>   dump the model on show (for guide page counts)
 //   node test/browser.mjs masks <url> <dir>              bake gallery/<id>-mask.png with the app's cutout model
 //   node test/browser.mjs job <url> <out.bin>            bake gallery/<first id>-job.bin (the first example's first build input)
@@ -138,16 +137,6 @@ async function shots(url, dir) {
       await ev(c, `document.querySelector('[data-f=java]').click()`); await settle(c);
       await shot(c, join(dir, `${name}-3b-export-steps.png`));
       await ev(c, `document.getElementById('sheet').close()`);
-      // song mode
-      await ev(c, `document.querySelector('[name=topMode][value=song]').click()`);
-      await until(c, `!!window.blockshotSong?.machine`, 20000); await settle(c);
-      await shot(c, join(dir, `${name}-4-song-mode.png`));
-      await ev(c, `document.getElementById('getIt').click()`); await settle(c);
-      await shot(c, join(dir, `${name}-4b-song-sheet.png`));
-      await ev(c, `document.getElementById('sheet').close()`);
-      await ev(c, `scrollTo(0, 0)`);
-      await shot(c, join(dir, `${name}-5-full-page-song.png`), true);
-      await ev(c, `document.querySelector('[name=topMode][value=photo]').click()`); await settle(c);
       await shot(c, join(dir, `${name}-6-full-page-photo.png`), true);
     } finally { await c.close(); }
   }
@@ -181,24 +170,6 @@ async function og(url, out) {
       g.font = '600 34px Inter, sans-serif'; g.fillText('Your photo → a Minecraft build', 62, 165);
       g.font = '400 26px Inter, sans-serif'; g.fillText('Java or Bedrock · no mods · free', 62, 207);
       return c.toDataURL('image/png').split(',')[1];
-    })()`);
-    writeFileSync(out, Buffer.from(b64, 'base64')); console.log('saved', out);
-  } finally { await c.close(); }
-}
-
-// A thumbnail of the first example song's machine, rendered by the app's own view (for the gallery strip).
-async function songthumb(url, out) {
-  const c = await launch();
-  try {
-    await page(c, url, { w: 1280, h: 800, mobile: false });
-    await until(c, ready); await settle(c);
-    await ev(c, `document.querySelector('[name=topMode][value=song]').click()`);
-    await until(c, `!!window.blockshotSong?.machine`, 20000); await settle(c);
-    const b64 = await ev(c, `(async () => {
-      const { view } = window.__bs; let url = null;
-      await view.capture({ width: 240, height: 168, fps: 1, seconds: 1, background: '#8fd0ff', path: () => ({ angle: 0.5, layer: 1, zoom: 1.25 }),
-        onFrame: gl => { url = gl.toDataURL('image/webp', 0.8); } });
-      return url.split(',')[1];
     })()`);
     writeFileSync(out, Buffer.from(b64, 'base64')); console.log('saved', out);
   } finally { await c.close(); }
@@ -280,6 +251,6 @@ async function job(url, out) {
 }
 
 const [cmd, url, arg] = process.argv.slice(2);
-const run = { timing: () => timing(url, +(arg || 5)), warm: () => timing(url, +(arg || 5), true), shots: () => shots(url, arg), og: () => og(url, arg), songthumb: () => songthumb(url, arg), model: () => model(url, arg), masks: () => masks(url, arg), job: () => job(url, arg) }[cmd];
-if (!run || !url) { console.error('usage: node test/browser.mjs timing|shots|og|songthumb <url> [arg]'); process.exit(2); }
+const run = { timing: () => timing(url, +(arg || 5)), warm: () => timing(url, +(arg || 5), true), shots: () => shots(url, arg), og: () => og(url, arg), model: () => model(url, arg), masks: () => masks(url, arg), job: () => job(url, arg) }[cmd];
+if (!run || !url) { console.error('usage: node test/browser.mjs timing|shots|og <url> [arg]'); process.exit(2); }
 await run();

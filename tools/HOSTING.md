@@ -58,7 +58,6 @@ The page loads these from CDNs today. To self-host, fetch them once and put them
 - three.js 0.170.0: `build/three.module.js` and `examples/jsm/controls/OrbitControls.js` (view3d.js imports only that addon) from `https://cdn.jsdelivr.net/npm/three@0.170.0/`.
 - transformers.js 4.3.2: `https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/` (`transformers.web.min.js` and the onnxruntime-web `.wasm`/`.mjs` files it loads; set `env.backends.onnx.wasm.wasmPaths` to the local folder).
 - mp4-muxer 5.2.2 (MIT, share.js `MUXER`): `https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs`.
-- @spotify/basic-pitch 1.0.1 (Apache-2.0, song-ui.js `BP`, only loaded when an audio file is dropped) and its model files.
 - The models stay on Hugging Face unless you also mirror `onnx-community/depth-anything-v2-small` (Apache-2.0) and the SlimSAM model (Apache-2.0) and set `env.remoteHost`.
 - Fonts: Pixelify Sans and Inter (both OFL) as woff2 files with an `@font-face` block, replacing the Google Fonts `<link>`.
 
