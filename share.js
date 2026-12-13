@@ -19,8 +19,8 @@ const lerp = (a, b, k) => a + (b - a) * k;
 // scheduler.yield: its continuations outrank other tasks, so a wait loop on it starves the encoder.
 const yieldTask = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 
-// Camera per frame: straight-on while rising (matches the photo), then a ±35° swing.
-function shot(i) {
+// Camera per frame (view.capture path): straight-on while rising (matches the photo), then a ±35° swing.
+function shot(k, i) {
   const t = i / FPS;
   if (t < INTRO) return { angle: -0.12, layer: 0, zoom: ZOOM };
   if (t < SWING_AT) { const k = ease((t - INTRO) / RISE); return { angle: lerp(-0.12, 0, k), layer: k, zoom: ZOOM }; }
@@ -77,7 +77,7 @@ function clipPainter(W, H, img, m, title) {
     g.restore();
     text(g, title, W / 2, 150 * s, titleFont(g, title, 80 * s, W - 96 * s), INK);
     if (t >= INTRO) {
-      const sh2 = shot(i), layers = sh2.layer <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, sh2.layer)));
+      const sh2 = shot(0, i), layers = sh2.layer <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, sh2.layer)));
       pill(g, `${cum[layers].toLocaleString()} blocks`, W / 2, 1540 * s, `600 ${60 * s}px ${SANS}`, '#ffffffd9', INK, 36 * s, 104 * s); // Inter: Pixelify's 5 reads as S
     }
     pill(g, `made with ${SITE_URL}`, W / 2, 1800 * s, `600 ${36 * s}px ${SANS}`, '#10202cb3', '#fff', 30 * s, 72 * s);
@@ -117,7 +117,7 @@ async function mp4(view, cfg, painter, onProgress) {
   });
   try {
     enc.configure(cfg);
-    await view.capture({ width: cfg.width, height: cfg.height, fps: FPS, seconds: SECONDS, background: SKY, path: (k, i) => shot(i),
+    await view.capture({ width: cfg.width, height: cfg.height, fps: FPS, seconds: SECONDS, background: SKY, path: shot,
       onFrame: async (gl, i, n) => {
         painter.paint(gl, i);
         const f = new VideoFrame(painter.canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
@@ -147,7 +147,7 @@ async function recorded(view, W, H, painter, onProgress) {
   rec.start();
   const t0 = performance.now();
   try {
-    await view.capture({ width: W, height: H, fps: FPS, seconds: SECONDS, background: SKY, path: (k, i) => shot(i),
+    await view.capture({ width: W, height: H, fps: FPS, seconds: SECONDS, background: SKY, path: shot,
       onFrame: async (gl, i, n) => {
         painter.paint(gl, i); push();
         onProgress((i + 1) / n);
