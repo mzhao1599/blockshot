@@ -4,7 +4,7 @@
 // The handler is set before the await, so a message that arrives while they load waits instead of being lost.
 const v = new URL(import.meta.url).search, libs = Promise.all([import('./core.js' + v), import('./mesh.js' + v), import('./modes.js' + v), import('./shapes.js' + v)]);
 self.onmessage = e => libs.then(() => run(e.data), err => self.postMessage({ id: e.data.id, error: 'worker load: ' + err.message }));
-const [{ BLOCKS, PALETTE_SIG, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample }, { meshModel, shadeTable }, { buildMode, isFlat }, { shapeModel }] = await libs; // w10-modes: buildMode; w9-halfblocks: shapeModel
+const [{ BLOCKS, PALETTE_SIG, paletteFor, autoLevels, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample }, { meshModel, shadeTable }, { buildMode, isFlat }, { shapeModel }] = await libs; // w10-modes: buildMode; w9-halfblocks: shapeModel
 
 const table = shadeTable(BLOCKS);
 // Per photo + size + mask: cleaned mask, smoothed depth, statue body shape. Sliders reuse it.
@@ -30,6 +30,9 @@ function prep(rgba, W, H, d, alpha, opts) {
 function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
   try {
     const t0 = performance.now();
+    // w5b-infra: the palette narrowed to the visitor's game (opts.target, gamever.js); dark photos brightened first
+    opts = { ...opts, palette: paletteFor(opts.palette, opts.target) };
+    if (opts.levels) autoLevels(rgba, alpha);
     let model, map = null;
     // w10-modes: map art takes the whole picture at map size (no mask, no island removal: every pixel counts)
     if (opts.mode === 'map') ({ model, map } = buildMode('map', { rgba, w: W, h: H, opts }));
@@ -53,7 +56,7 @@ function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
     }
     if (!map) removeIslands(model);
     // w9-halfblocks: slabs and stairs on edges, statue and relief only (a flat build stays 1 block; on map art a half block would change heights and map colors)
-    if (opts.smooth && !isFlat(opts.mode)) shapeModel(model, { palette: opts.palette });
+    if (opts.smooth && !isFlat(opts.mode)) shapeModel(model, { palette: opts.palette, version: opts.target });
     const t1 = performance.now();
     const mesh = meshModel(model, table);
     const t2 = performance.now();

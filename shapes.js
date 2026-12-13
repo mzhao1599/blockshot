@@ -1,7 +1,8 @@
 // Half blocks: turns edge cells of a voxel model into slabs and stairs, so steps and diagonal edges
 // read about twice as fine at the same block count. Pure (no DOM): model -> same model plus
 // `shape: Uint8Array` (parallel to grid, 0 = full block). Models without `shape` are all full blocks.
-import { BLOCKS, available, PALETTES } from './core.js';
+import { BLOCKS, PALETTES } from './core.js';
+import { blockOk, halfOk } from './gamever.js';
 
 // ---------- shape codes ----------
 // 0 full, 1 bottom slab, 2 top slab, 3.. stairs: 3 + (facing * 2 + half) * 5 + corner.
@@ -46,8 +47,8 @@ export const OCC = new Uint8Array(43);
 // Base block -> [Java slab, Java stairs | null, Bedrock slab, Bedrock stairs | null, since?].
 // Ids checked against the Java 1.20.1 / 1.21.1 / 26.3 server data reports (blocks.json) and placed and
 // named by a Bedrock Dedicated Server (test/game-bedrock.sh). since overrides the base block's when the
-// half blocks came later (tuff: block 1.17, slab 1.21). Concrete and wool have slabs only in Java 26.x and
-// not in Bedrock, so they are left out: one model serves both editions.
+// half blocks came later (tuff: block 1.17, slab 1.21). Concrete and wool (Java 26.x only) are added below
+// for Java targets only.
 const FAM = {
   oak_planks: 'oak', spruce_planks: 'spruce', birch_planks: 'birch', jungle_planks: 'jungle', acacia_planks: 'acacia',
   dark_oak_planks: 'dark_oak', mangrove_planks: 'mangrove', cherry_planks: 'cherry', pale_oak_planks: 'pale_oak',
@@ -69,12 +70,17 @@ for (const id of ['andesite', 'polished_andesite', 'diorite', 'polished_diorite'
   'cobbled_deepslate', 'polished_deepslate', 'sandstone', 'smooth_sandstone', 'red_sandstone', 'smooth_red_sandstone', 'smooth_quartz',
   'prismarine', 'dark_prismarine', 'blackstone', 'polished_blackstone', 'polished_tuff', 'cinnabar', 'polished_cinnabar', 'sulfur',
   'polished_sulfur', 'waxed_cut_copper', 'waxed_exposed_cut_copper', 'waxed_weathered_cut_copper', 'waxed_oxidized_cut_copper']) FAM[id] = id;
-// per palette index: { slab, stairs, bslab, bstairs, since } or null
+// w5b-infra: concrete and wool slabs/stairs, Java only (ids from the 26.3 server jar; not in Bedrock 1.26.70).
+// Only the 26.3 jar was checked, so they count from 26.3. javaOnly halves are skipped for a Bedrock target and
+// exported to Bedrock as the full block (export-common.js bedrockState).
+for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'])
+  for (const k of ['concrete', 'wool']) FAM[`${c}_${k}`] = [`${c}_${k}_slab`, `${c}_${k}_stairs`, null, null, '26.3'];
+// per palette index: { slab, stairs, bslab, bstairs, since, javaOnly } or null
 export const HALF = BLOCKS.map(b => {
   let f = FAM[b.id];
   if (!f) return null;
   if (typeof f === 'string') f = [f + '_slab', f + '_stairs', f + '_slab', f + '_stairs'];
-  return { slab: f[0], stairs: f[1], bslab: f[2], bstairs: f[3], since: f[4] || b.since };
+  return { slab: f[0], stairs: f[1], bslab: f[2], bstairs: f[3], since: f[4] || b.since, javaOnly: !f[2] };
 });
 
 // Game id (no namespace) of the item a cell needs, and a readable label for guides ("oak stairs").
@@ -138,7 +144,7 @@ export function substitutes(palette = 'cheap', version = '1.20.1', tol = TOL) {
   const key = palette + '|' + version + '|' + tol;
   if (subCache.has(key)) return subCache.get(key);
   const ok = PALETTES[palette]?.ok ?? (() => true);
-  const can = BLOCKS.filter(b => HALF[b.i] && ok(b) && available(b, version) && available({ since: HALF[b.i].since }, version));
+  const can = BLOCKS.filter(b => HALF[b.i] && ok(b) && blockOk(version, b) && halfOk(version, HALF[b.i])); // version: a gamever.js target or a Java version
   const sub = new Int16Array(BLOCKS.length).fill(-1);
   for (const b of BLOCKS) {
     let best = -1, bd = tol * tol;

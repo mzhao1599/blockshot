@@ -5,10 +5,9 @@
 // has its own small writers here, on the shared NBT / zip / placement helpers.
 import { n, encode, gzip, DATA_VERSION, packLitematica } from './nbt.js';
 import { zip } from './zip.js';
-import { PACK_MIN, PACK_MAX } from './export-java.js';
 import { FACINGS, worldOf, tiles, dispatcher } from './export-common.js';
 import { BEDROCK_BLOCK_VERSION, BEDROCK_TILE } from './export-bedrock.js';
-import { JAVA_TILE } from './export-java.js';
+import { JAVA_TILE, packMeta } from './export-java.js';
 import { signLines } from './export-museum.js';
 
 const ROT = { n: 'none', s: '180', e: 'clockwise_90', w: 'counterclockwise_90' }; // copy: export-java.js keeps it private
@@ -57,9 +56,7 @@ export async function exportMachineDatapack(m) {
     sel: (a, b) => `y_rotation=${a}..${b}`, call: fc => `blockshot:${slug}/${fc}`,
     tell: `tellraw @s {"text":"Blockshot song machine placed (${m.sx}x${m.sy}x${m.sz}). Press the button on the near left to play.","color":"green"}`,
   });
-  const mcmeta = { pack: { description: `Blockshot song machine ${slug} - run /function blockshot:${slug}`,
-    pack_format: PACK_MIN, supported_formats: { min_inclusive: PACK_MIN, max_inclusive: PACK_MAX }, min_format: PACK_MIN, max_format: PACK_MAX } };
-  const files = [{ name: 'pack.mcmeta', data: JSON.stringify(mcmeta, null, 2) }];
+  const files = [{ name: 'pack.mcmeta', data: packMeta(`Blockshot song machine ${slug} - run /function blockshot:${slug}`) }]; // 1.20.1+ blocks only
   for (const [fn, st] of [['functions', 'structures'], ['function', 'structure']]) { // pre-1.21, then 1.21+
     files.push({ name: `data/blockshot/${fn}/${slug}.mcfunction`, data: main });
     for (const fc of Object.keys(FACINGS)) files.push({ name: `data/blockshot/${fn}/${slug}/${fc}.mcfunction`,

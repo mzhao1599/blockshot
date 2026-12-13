@@ -1,6 +1,7 @@
 // Shared pieces for the no-mod game exports (Java datapack, Bedrock .mcstructure/.mcpack).
 // Voxel model: { sx, sy, sz, grid: Int16Array, index (y*sz + z)*sx + x, -1 = air }. Front faces +Z (south).
-import { BLOCKS } from './core.js';
+import { BLOCKS, available } from './core.js';
+import { packFormat } from './gamever.js';
 import { HALF, decode, FACING, CORNER } from './shapes.js';
 
 const ns = id => id.includes(':') ? id : 'minecraft:' + id;
@@ -29,8 +30,9 @@ export function javaState(b, s = 0) {
 const WEIRDO = [3, 0, 2, 1];
 // Bedrock: { name, states }. Slabs: minecraft:vertical_half; stairs: weirdo_direction + upside_down_bit
 // (Bedrock works out stair corners itself). `quarter` as in bedrockStates.
+// A Java-only half block (concrete/wool slab, Java 26.x) becomes its full block on Bedrock.
 export function bedrockState(b, s = 0, quarter = false) {
-  const B = BLOCKS[b], d = decode(s);
+  const B = BLOCKS[b], d = HALF[b]?.javaOnly ? decode(0) : decode(s);
   if (d.kind === 'full') return { name: bedrockName(B), states: bedrockStates(B, quarter) };
   if (d.kind === 'slab') return { name: ns(HALF[b].bslab), states: { 'minecraft:vertical_half': d.half ? 'top' : 'bottom' } };
   return { name: ns(HALF[b].bstairs), states: { upside_down_bit: !!d.half, weirdo_direction: WEIRDO[d.facing] } };
@@ -111,4 +113,24 @@ export function buildSlug(m, name = 'build') {
   if (m.shape) for (let i = 0; i < m.shape.length; i++) if (m.shape[i]) mix(i), mix(m.shape[i]); // unshaped slugs stay as they were
   const base = String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24) || 'build';
   return base + '_' + (h >>> 0).toString(36).slice(0, 4);
+}
+
+// w5b-infra: what a finished model needs, read from its cells (never from the picker, so kept and older builds
+// export right): `java` = the oldest Java version that has every block and half block in it, `javaOnly` = it has
+// half blocks Bedrock lacks (exported to Bedrock as full blocks), `pack` = the Java data pack format of `java`.
+export const JAVA_ONLY_NOTE = 'This build uses concrete or wool slabs and stairs, which only Java 26.x has, so Bedrock gets full blocks there. Pick Bedrock under "My Minecraft" for a build made for Bedrock.';
+const needsMemo = new WeakMap(); // an export asks several times (file, steps); a model's cells never change
+export function modelNeeds(m) {
+  if (needsMemo.has(m)) return needsMemo.get(m);
+  const { grid, shape } = m, seen = new Set();
+  for (let i = 0; i < grid.length; i++) if (grid[i] >= 0) seen.add(shape && shape[i] ? ~grid[i] : grid[i]); // ~b: b as a half block
+  let java = '1.20.1', javaOnly = false;
+  for (const k of seen) {
+    const h = k < 0 ? HALF[~k] : null, since = h ? h.since : BLOCKS[k].since;
+    if (!available({ since }, java)) java = since;
+    if (h?.javaOnly) javaOnly = true;
+  }
+  const r = { java, javaOnly, pack: packFormat(java) };
+  needsMemo.set(m, r);
+  return r;
 }

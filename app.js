@@ -12,6 +12,7 @@ import * as cutout from './cutout.js'; // w3-likeness
 import { mountMuseum } from './museum.js'; // w11-museum
 import { MODES, isFlat } from './modes.js'; // w10-modes
 import { mapDatapack, mapInfo, mapPixels, TILE } from './mapart.js'; // w10-modes
+import { TARGETS, savedTarget, saveTarget } from './gamever.js'; // w5b-infra: "My Minecraft" picker
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -78,7 +79,8 @@ function rebuild() {
     opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked,
       subject: subjectOn() && !map ? S.cut.ver : 0, statue: subjectOn() && $('statue').checked, // w3-likeness
       mode: S.mode, stair: $('mapStair').checked, // w10-modes
-      smooth: $('smooth').checked && !isFlat(S.mode) }, // w9-halfblocks: statue and relief only
+      smooth: $('smooth').checked && !isFlat(S.mode), // w9-halfblocks: statue and relief only
+      target: $('mcver').value, levels: true }, // w5b-infra: blocks for the visitor's game; brighten very dark photos
   });
 }
 worker.onmessage = ({ data: r }) => {
@@ -113,6 +115,11 @@ const labels = () => {
 for (const id of ['w', 'd', 'c', 't']) $(id).addEventListener('input', () => { labels(); rebuild(); });
 // w9-halfblocks: slabs and stairs on edges, on by default
 $('solid').closest('label').insertAdjacentHTML('afterend', '<label class="check"><input type="checkbox" id="smooth" checked> Smooth edges (slabs &amp; stairs)</label>');
+// ---------- w5b-infra: "My Minecraft" picker (gamever.js): which blocks a build may use; remembered ----------
+$('pal').closest('label').insertAdjacentHTML('beforebegin', `<label>My Minecraft<select id="mcver">${Object.entries(TARGETS).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('')}</select></label>`);
+$('mcver').value = savedTarget();
+$('mcver').addEventListener('change', () => { saveTarget($('mcver').value); rebuild(); });
+// ---------- end w5b-infra picker ----------
 for (const id of ['pal', 'solid', 'smooth']) $(id).addEventListener('change', rebuild);
 $('layerR').addEventListener('input', e => { S.layer = +e.target.value; if (S.m) { view.setLayer(S.layer); drawLayer(); } });
 

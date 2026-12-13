@@ -119,4 +119,21 @@ const at = (m, x, y, z) => (y * m.sz + z) * m.sx + x;
   ok(u.states.length === 2 && u.at(OAK) === 0 && u.at(OAK, 1) === 1, 'usedBlocks pairs');
   ok(itemId(PINK) === 'pink_wool' && itemId(OAK, 7) === 'oak_stairs', 'itemId');
 }
+// w5b-infra: game targets (gamever.js). Concrete/wool halves only for Java 26; each bucket's blocks; exports read the model.
+{
+  const { paletteFor, PALETTES: P } = await import('../core.js');
+  const { modelNeeds } = await import('../export-common.js');
+  const { packFormat } = await import('../gamever.js');
+  ok(substitutes('colors', 'java-26')[WHITE] === WHITE && substitutes('colors', 'bedrock')[WHITE] === -1, 'concrete slabs: Java 26 yes, Bedrock no');
+  ok(substitutes('colors', 'java-1.21').every(v => v < 0), 'concrete slabs: not on Java 1.21');
+  const n = t => BLOCKS.filter(P[paletteFor('all', t)].ok).length, newer = ['1.21', '1.21.4', '26.3'].map(v => BLOCKS.filter(b => b.since === v).length);
+  ok(n('java-1.20') === BLOCKS.filter(P.all.ok).length, 'java-1.20 = the old default');
+  ok(n('java-1.21') === n('java-1.20') + newer[0] && n('java-26') === n('java-1.20') + newer[0] + newer[1] + newer[2] && n('bedrock') === n('java-26'), 'buckets add 1.21 / 1.21.4 + 26.3 blocks: ' + [n('java-1.20'), n('java-1.21'), n('java-26'), n('bedrock')]);
+  ok(BLOCKS.filter(P[paletteFor('all', 'java-1.21')].ok).every(b => b.since !== '1.21.4'), '1.21.x bucket has no pale oak or resin (1.21.4)');
+  const half = { sx: 2, sy: 1, sz: 1, grid: Int16Array.of(WHITE, OAK), shape: Uint8Array.of(1, 0) };
+  const need = modelNeeds(half);
+  ok(need.java === '26.3' && need.javaOnly && need.pack === 121, 'modelNeeds: concrete slab -> Java 26.3, pack 121');
+  ok(bedrockState(WHITE, 1).name === 'minecraft:white_concrete' && javaState(WHITE, 1).name === 'minecraft:white_concrete_slab', 'concrete slab: Java slab, Bedrock full block');
+  ok(modelNeeds({ grid: Int16Array.of(OAK) }).pack === 15 && packFormat('1.21') === 48 && packFormat('1.21.4') === 61, 'pack formats');
+}
 console.log(fails ? `${fails} failures` : 'ok: shapes'); process.exit(fails ? 1 : 0);

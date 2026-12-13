@@ -2,7 +2,7 @@
 // loads the build in front of the player, front facing them. Phones, Windows; no add-ons store needed.
 import { n, encode } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockState, dispatcher } from './export-common.js';
+import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockState, dispatcher, modelNeeds, JAVA_ONLY_NOTE } from './export-common.js';
 import { rotateShape } from './shapes.js';
 
 // Block-state version written into each palette entry: 1.21.60.33 as (major<<24)|(minor<<16)|(patch<<8)|rev.
@@ -107,6 +107,7 @@ export const mcpackInfo = (m, { name = 'build' } = {}) => {
       `Edit your world (or create one): Behavior Packs > Available > activate "Blockshot: ${name}". In Game settings turn Cheats ON.`,
       `In the world, stand where you want it, look that way, and type /function blockshot/${slug}`,
       'Xbox, PlayStation and Switch can\'t open pack files. Import it on a phone or PC, then play that world on a Realm.',
+      ...modelNeeds(m).javaOnly ? [JAVA_ONLY_NOTE] : [],
     ],
   };
 };
@@ -119,5 +120,6 @@ export const mcstructureInfo = m => ({
     m.sx > 64 || m.sz > 64 || m.sy > 384
       ? 'This build is bigger than a structure block can show (64 x 384 x 64). Use the .mcpack instead.'
       : 'The build faces south (+Z). For phones, or to have it face you, use the .mcpack instead.',
+    ...modelNeeds(m).javaOnly ? [JAVA_ONLY_NOTE] : [],
   ],
 });

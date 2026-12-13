@@ -1,9 +1,11 @@
 // Writes the no-mod game exports for several test models plus the expected voxels (by block id) for check_game.py.
 // usage: node test/make-game.mjs <outdir>
-import { BLOCKS, available, matchBlocks, voxelize, voxelizeStatue, inflate } from '../core.js';
+import { BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, paletteFor } from '../core.js';
 import { shapeModel, setCorners, stairCode, decode, HALF } from '../shapes.js';
-// TARGET=<game version> limits random blocks to ones that exist there (default: newest, all blocks).
-const POOL = BLOCKS.filter(b => !process.env.TARGET || available(b, process.env.TARGET)).map(b => b.i);
+import { blockOk, halfOk } from '../gamever.js';
+// TARGET=<gamever.js target id, or a Java version> limits blocks to ones that exist there (default: newest, all blocks).
+const T = process.env.TARGET;
+const POOL = BLOCKS.filter(b => !T || blockOk(T, b)).map(b => b.i);
 import { exportDatapack, datapackInfo } from '../export-java.js';
 import { exportMcpack, exportMcstructure } from '../export-bedrock.js';
 import { buildSlug, javaState, bedrockState } from '../export-common.js';
@@ -38,13 +40,15 @@ const cases = {
   palette: [row(BLOCKS.map(b => b.i)), { name: 'every block' }],   // one of EVERY palette block: checks each id
   halves: [halves(), { name: 'halves' }],                          // every slab/stair kind, facing, half and corner
   shaped: [shapedStatue(), { name: 'shaped statue' }],             // a hollow statue smoothed by shapeModel, > 48 wide
+  picked: [picked(), { name: 'picked' }],                          // w5b-infra: the app's path for TARGET
+  picked_relief: [picked(true), { name: 'picked relief' }],        // w5b-infra: the same in relief mode
 };
 function counted(m) { const counts = new Map(); let total = 0; for (const b of m.grid) if (b >= 0) { counts.set(b, (counts.get(b) || 0) + 1); total++; } return Object.assign(m, { counts, total }); }
 // Every family with half blocks, once each: a row of lone stairs (4 facings x 2 halves) and both slabs; then, in
 // oak and stone, rings of stairs facing out and in around a block, both halves, so the game's corner rule makes
 // inner_left/right and outer_left/right stairs. Stair corners come from setCorners (Java's rule).
 function halves() {
-  const fams = BLOCKS.filter(b => HALF[b.i] && (!process.env.TARGET || available(b, process.env.TARGET) && available({ since: HALF[b.i].since }, process.env.TARGET)));
+  const fams = BLOCKS.filter(b => HALF[b.i] && (!T || blockOk(T, b) && halfOk(T, HALF[b.i])));
   const sx = 2 + 2 * 10, sz = 2 * fams.length + 12, sy = 2;
   const grid = new Int16Array(sx * sy * sz).fill(-1), shape = new Uint8Array(grid.length);
   const set = (x, y, z, b, s) => { const i = (y * sz + z) * sx + x; grid[i] = b; shape[i] = s; };
@@ -82,7 +86,22 @@ function shapedStatue() {
     if (body || ear) { mask[p] = 1; blocks[p] = pick[(u >> 3) % 4]; }
   }
   const m = voxelizeStatue({ blocks, dark: blocks, depth: null, mask, shape: inflate(mask, w, h), w, h, scale: 1, solid: false });
-  return shapeModel(m, { palette: 'all', version: process.env.TARGET || '1.20.1' });
+  return shapeModel(m, { palette: 'all', version: T || '1.20.1' });
+}
+// w5b-infra: a build made the app's way for the picked game: a hue sweep matched to the 'colors' preset narrowed to
+// TARGET (paletteFor, as the worker does), statue body, smoothed for TARGET. On Java 26 it gets concrete/wool slabs.
+function picked(relief = false) {
+  const w = 56, h = 40, rgba = new Uint8ClampedArray(w * h * 4), mask = new Uint8Array(w * h);
+  for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+    const p = v * w + u, a = 2 * Math.PI * u / w, l = 0.35 + 0.5 * v / h;
+    [Math.cos(a), Math.cos(a - 2.1), Math.cos(a + 2.1)].forEach((c, k) => { rgba[p * 4 + k] = 255 * Math.min(1, Math.max(0, l + 0.45 * c)); });
+    rgba[p * 4 + 3] = 255; mask[p] = (u - 28) ** 2 / 729 + (v - 22) ** 2 / 324 < 1 ? 1 : 0;
+  }
+  const pal = paletteFor('colors', T || 'java-26'), blocks = matchBlocks(rgba, mask, w, h, pal, 0);
+  const m = relief // relief: the default first screen; depth = a dome over the mask
+    ? voxelize({ blocks, depth: Float32Array.from(mask, (k, p) => k ? 1 - Math.hypot((p % w - 28) / 28, ((p / w | 0) - 22) / 18) : 0), alpha: mask.map(k => k * 255), w, h, maxDepth: 8, cutoff: 0, solid: false })
+    : voxelizeStatue({ blocks, dark: blocks, depth: null, mask, shape: inflate(mask, w, h), w, h, scale: 1, solid: false });
+  return shapeModel(m, { palette: pal, version: T || 'java-26' });
 }
 // a 1-high, 1-deep row of the given blocks, x = position in the list
 function row(ids) {

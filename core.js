@@ -4,19 +4,29 @@
 // Block list with measured colors lives in palette.js (generated from the game jar; see tools/palette).
 import { BLOCKS, available } from './palette.js';
 export { BLOCKS, available };
+import { blockOk } from './gamever.js';
 // Fingerprint of the block list. Grids carry palette indexes, so the worker's copy of palette.js (which a
 // worker can't version: MODULES.md) must match the page's; the worker sends this with every build.
 export const PALETTE_SIG = BLOCKS.length + ':' + BLOCKS.reduce((h, b) => [...b.id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), h), 2166136261 >>> 0);
 
 // Blocks that change by themselves once placed (dirt turns to grass in light; Bedrock test 2026-12-13).
 const UNSTABLE = new Set(['dirt']);
-const ok = b => available(b) && !UNSTABLE.has(b.id);
-export const PALETTES = {
-  // Each preset only offers blocks that exist in the default target version (see available()).
-  cheap: { label: 'Cheap survival blocks', ok: b => b.tag === 'c' && b.noise <= 0.1 && ok(b) },
-  all: { label: 'Every block', ok },
-  colors: { label: 'Concrete + wool only', ok: b => /_(concrete|wool)$/.test(b.id) && b.noise <= 0.1 && ok(b) },
+const PRESETS = {
+  cheap: { label: 'Cheap survival blocks', ok: b => b.tag === 'c' && b.noise <= 0.1 },
+  all: { label: 'Every block', ok: () => true },
+  colors: { label: 'Concrete + wool only', ok: b => /_(concrete|wool)$/.test(b.id) && b.noise <= 0.1 },
 };
+// A plain preset key ('cheap') only offers blocks that exist in Java 1.20.1 (see available()).
+const narrow = (k, t = '1.20.1') => ({ label: PRESETS[k].label, ok: b => PRESETS[k].ok(b) && blockOk(t, b) && !UNSTABLE.has(b.id) });
+export const PALETTES = Object.fromEntries(Object.keys(PRESETS).map(k => [k, narrow(k)]));
+// w5b-infra: the preset for a game target (gamever.js), registered once as '<preset>@<target>'; every cache keyed
+// by palette key (matcher, map colors, shapes) then keys by target too. No target: the plain key.
+export function paletteFor(preset, t) {
+  if (!t || !PRESETS[preset]) return preset;
+  const key = preset + '@' + t;
+  PALETTES[key] ??= narrow(preset, t);
+  return key;
+}
 
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 export const oklab = (r, g, b) => oklabLinear(lin(r), lin(g), lin(b));
@@ -30,6 +40,25 @@ function oklabLinear(r, g, b) {
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
 for (const b of BLOCKS) b.lab = oklab(...b.rgb);
+
+// w5b-infra: a very dark photo (night, a room without flash) matched to almost all black blocks. Brighten it before
+// matching with one gain for all three channels (keeps the hue), measured inside the mask (alpha >= 128, or the
+// rgba alpha). Only when the median is under 25% and the 99th percentile under 45% luminance; every other photo is
+// left byte for byte as it was. In place; returns the gain (1 = untouched).
+export function autoLevels(rgba, alpha) {
+  const hist = new Uint32Array(256), N = rgba.length >> 2;
+  let n = 0;
+  for (let p = 0; p < N; p++) {
+    if ((alpha ? alpha[p] : rgba[p * 4 + 3]) < 128) continue;
+    hist[(54 * rgba[p * 4] + 183 * rgba[p * 4 + 1] + 19 * rgba[p * 4 + 2]) >> 8]++; n++;
+  }
+  const pct = q => { for (let i = 0, c = 0; i < 256; i++) if ((c += hist[i]) >= q * n) return i; return 255; };
+  if (!n || pct(0.5) >= 64 || pct(0.99) >= 115) return 1;
+  const g = Math.min(4, 217 / Math.max(1, pct(0.99))), lut = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) lut[i] = Math.min(255, Math.round(i * g));
+  for (let i = 0; i < rgba.length; i++) if ((i & 3) !== 3) rgba[i] = lut[rgba[i]];
+  return g;
+}
 
 // ---------- color matching ----------
 // Distance = Oklab squared distance + (noise * 0.4)^2: busy patterns read worse than their mean color.
