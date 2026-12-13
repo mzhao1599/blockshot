@@ -2,11 +2,16 @@
 // the player, front facing them. No mods. Works 1.20.1 through 26.x (both folder layouts shipped).
 import { n, encode, gzip, DATA_VERSION, javaEntry } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, dispatcher } from './export-common.js';
+import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, dispatcher, modelNeeds } from './export-common.js';
 
 // Data pack formats: 15 = 1.20.1 ... 129 = 26.4. Old games read pack_format/supported_formats,
 // 1.21.9+ reads min_format/max_format (and requires the old fields too when the range starts below 82).
-export const PACK_MIN = 15, PACK_MAX = 129; // datapack format range; mapart.js and export-redstone.js import it
+export const PACK_MIN = 15, PACK_MAX = 129; // datapack format range (packMeta below)
+// w5b-infra: pack.mcmeta for blocks that need data pack format `min` (modelNeeds(m).pack): an older game then says
+// the pack is for a newer version instead of placing holes. min 15 keeps the 1.20.1..26.x range as before.
+export const packMeta = (description, min = PACK_MIN) => JSON.stringify({ pack: {
+  description, pack_format: min, supported_formats: { min_inclusive: min, max_inclusive: PACK_MAX }, min_format: min, max_format: PACK_MAX,
+} }, null, 2);
 // /place template has no size cap, but 48 per axis keeps every tile structure-block sized and keeps the
 // game's "is this area loaded" check small.
 export const JAVA_TILE = [48, 48, 48];
@@ -55,12 +60,7 @@ export async function exportDatapack(m, { name = 'build', clearAir = false } = {
     sel: (a, b) => `y_rotation=${a}..${b}`, call: fc => `blockshot:${slug}/${fc}`,
     tell: `tellraw @s {"text":"Blockshot build placed (${m.sx}x${m.sy}x${m.sz}). Undo is not possible, so use a test world if unsure.","color":"green"}`,
   });
-  const mcmeta = { pack: {
-    description: `Blockshot build ${slug} - run /function blockshot:${slug}`,
-    pack_format: PACK_MIN, supported_formats: { min_inclusive: PACK_MIN, max_inclusive: PACK_MAX },
-    min_format: PACK_MIN, max_format: PACK_MAX,
-  } };
-  const files = [{ name: 'pack.mcmeta', data: JSON.stringify(mcmeta, null, 2) }];
+  const files = [{ name: 'pack.mcmeta', data: packMeta(`Blockshot build ${slug} - run /function blockshot:${slug}`, modelNeeds(m).pack) }];
   // pre-1.21 folder names, then 1.21+ names; each game version only reads its own pair
   for (const [fn, st] of [['functions', 'structures'], ['function', 'structure']]) {
     files.push({ name: `data/blockshot/${fn}/${slug}.mcfunction`, data: main });
@@ -79,7 +79,7 @@ export const datapackInfo = (m, { name = 'build' } = {}) => {
       'New world: on Create New World, open More > Data Packs and drag the zip in. Turn Allow Commands (cheats) ON.',
       'Existing world: Singleplayer > pick the world > Edit > Open World Folder > open "datapacks" and drop the zip in (don\'t unzip it). Then open the world with cheats on (or Open to LAN > Allow Cheats ON) and type /reload.',
       `Stand where you want it, look that way, and type /function blockshot:${slug}`,
-      'It appears 2 blocks in front of you, facing you. Works on Java 1.20.1 and newer, no mods.',
+      `It appears 2 blocks in front of you, facing you. Works on Java ${modelNeeds(m).java} and newer, no mods.`,
     ],
   };
 };

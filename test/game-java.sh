@@ -89,6 +89,7 @@ for _, x, y, z, lines in want:
     for it in (m[1].split(', ') if m else []):
         it = it[1:-1]
         if legacy and it.startswith('{"text":"') and it.endswith('"}'): it = it[9:-2]
+        elif legacy and len(it) >= 2 and it[0] == it[-1] == '"': it = it[1:-1]  # w5b-infra: 1.21.1 keeps a plain JSON string, same text
         got.append(it)
     w = json.loads(lines); w += [''] * (4 - len(w))
     if got != w: bad.append((x, y, z, w, got, row[-160:]))

@@ -104,10 +104,10 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 // Versioned module URLs (MODULES.md): bump VERSION on every deploy. Every module in MODULES loads as
 // name.js?v=VERSION through the import map below (the worker reads it from its own URL), so a page
 // never mixes files from two deploys. A module missing from MODULES loads unversioned: test/versions.mjs checks.
-const VERSION = '2026-12-13.2';
+const VERSION = '2026-12-13.5';
 const MODULES = ['app', 'core', 'palette', 'mesh', 'nbt', 'zip', 'export-common', 'export-java', 'export-bedrock', 'ingame', 'lock',
   'view3d', 'depth', 'cutout', 'live', 'gallery', 'guide', 'share', 'config',
-  'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'song', 'song-ui', 'redstone', 'export-redstone'];
+  'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'song', 'song-ui', 'redstone', 'export-redstone', 'gamever'];
 // Safety net: an uncaught error shows a plain message in #status instead of a page stuck on "Loading…".
 function oops(err) {
   console.error('blockshot:', err);
@@ -121,9 +121,12 @@ function oops(err) {
 addEventListener('error', e => oops(e.error || e.message));
 addEventListener('unhandledrejection', e => oops(e.reason));
 const map = { imports: { three: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', 'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/' } };
-for (const m of MODULES) map.imports[`./${m}.js`] = `./${m}.js?v=${VERSION}`;
+// w5b-infra: tools/release.mjs sets RELEASE = true in dist/index.html. A release keeps every file under r/<VERSION>/,
+// so relative imports (the worker's too) stay inside one deploy by path and need no ?v. Dev (false): ?v import map.
+const RELEASE = false;
+if (!RELEASE) for (const m of MODULES) map.imports[`./${m}.js`] = `./${m}.js?v=${VERSION}`;
 document.head.append(Object.assign(document.createElement('script'), { type: 'importmap', textContent: JSON.stringify(map) }));
-document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: `./app.js?v=${VERSION}`, onerror: () => oops(new Error('app.js could not load')) }));
+document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: RELEASE ? `./r/${VERSION}/app.js` : `./app.js?v=${VERSION}`, onerror: () => oops(new Error('app.js could not load')) }));
 </script>
 </body>
 </html>
