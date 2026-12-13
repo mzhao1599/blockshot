@@ -337,9 +337,11 @@ export function inflate(keep, w, h) {
 // stands alone and reads from the front and from the side (not meant for straight behind).
 // Thickness grows like sqrt(distance to the silhouette edge) (a rotund profile, capped by each part's
 // own half-width), mirrored front and back; the depth model's relief goes on the front only.
-// blocks: front color per pixel; dark: darker match for side/back voxels (behind the center plane).
+// blocks: front color per pixel (may be dithered; used on the outermost voxel only); flat: the same
+// without dither, for the rest of the front half (else dither speckle runs along z as streaks);
+// dark: darker undithered match for side/back voxels (behind the center plane).
 // depth: 0..1 within the mask (smoothed), or null. scale: thickness multiplier (1 = natural).
-export function voxelizeStatue({ blocks, dark, depth, mask: keep, shape, w, h, scale = 1, solid }) {
+export function voxelizeStatue({ blocks, flat, dark, depth, mask: keep, shape, w, h, scale = 1, solid }) {
   const { half, rmax } = shape; // from inflate(mask)
   const F = new Int16Array(w * h), B = new Int16Array(w * h);
   let maxF = 0, maxB = 0;
@@ -371,7 +373,7 @@ export function voxelizeStatue({ blocks, dark, depth, mask: keep, shape, w, h, s
     }
     for (let z = bot; z <= top; z++) {
       if (z > hi && z < lo) continue;
-      put(x, y, z, z >= c || dark[p] < 0 ? blocks[p] : dark[p]);
+      put(x, y, z, z === top || dark[p] < 0 ? blocks[p] : z >= c ? (flat || blocks)[p] : dark[p]);
     }
   }
   return { sx, sy, sz, grid, total, counts };

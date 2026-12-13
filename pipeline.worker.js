@@ -11,8 +11,9 @@ let cache = { key: '', v: null };
 self.onmessage = e => run(e.data);
 
 function prep(rgba, W, H, d, alpha, opts) {
-  const key = (d ? d.ver : '-') + ':' + W + 'x' + H + ':' + (opts.subject || 0) + ':' + (alpha ? 'a' : '');
-  if (cache.key === key) return cache.v;
+  // no depth yet: never reuse (two same-size photos would share a mask)
+  const key = d ? d.ver + ':' + W + 'x' + H + ':' + (opts.subject || 0) + ':' + (alpha ? 'a' : '') : '';
+  if (key && cache.key === key) return cache.v;
   if (!alpha) { alpha = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) alpha[p] = rgba[p * 4 + 3]; }
   // a cut-out subject keeps pixels at 1/3 coverage so thin legs and ears survive the downscale
   const thr = opts.subject ? 80 : 128, mask = new Uint8Array(W * H);
@@ -32,8 +33,9 @@ function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
     if (opts.subject && opts.statue) {
       const shape = pre.shape || (pre.shape = inflate(mask, W, H));
       const blocks = matchBlocks(rgba, mask, W, H, opts.palette, opts.dither);
+      const flat = opts.dither > 0 ? matchBlocks(rgba, mask, W, H, opts.palette, 0) : blocks;
       const dark = matchBlocks(rgba, mask, W, H, opts.palette, 0, 0.82);
-      model = voxelizeStatue({ blocks, dark, depth: nd, mask, shape, w: W, h: H, scale: opts.maxDepth / 20, solid: opts.solid });
+      model = voxelizeStatue({ blocks, flat, dark, depth: nd, mask, shape, w: W, h: H, scale: opts.maxDepth / 20, solid: opts.solid });
     } else {
       const keep = Uint8Array.from(mask); // the depth cut below edits it
       const depth = nd || new Float32Array(W * H).fill(1);

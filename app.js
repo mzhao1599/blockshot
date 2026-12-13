@@ -111,7 +111,7 @@ async function runDepth() {
     S.depth = { ...d, ver: mine };
     status(`Done. Depth read in ${((performance.now() - t0) / 1000).toFixed(1)} s on your device. Drag the sliders to tune it.`);
     rebuild();
-    runCutout(mine); // w3-likeness
+    if (!S.url.startsWith('data:')) runCutout(mine); // w3-likeness: not for the drawn starter scene
   } catch (e) {
     console.error(e);
     status('The depth AI could not load here, so this is a flat build. Pixel-art mode still works.');
