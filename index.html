@@ -24,6 +24,9 @@
 <meta name="theme-color" content="#8fd0ff">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<!-- W16: the first example's prebaked first build (gallery.js firstJob) and three.js's host, fetched while the page parses -->
+<link rel="preload" href="gallery/bulldog-job.bin" as="fetch" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <style>
 :root{color-scheme:light dark;--sky:light-dark(#8fd0ff,#0f2233);--bg:light-dark(#f4f8fb,#0b1620);--card:light-dark(#fff,#13212d);--ink:light-dark(#10202c,#e6f0f6);--mute:light-dark(#4b5b66,#9fb1bd);--grass:#4f9a2a;--dirt:#7a5232;--acc:#ff7a1a;--acc-ink:#1b0d00;--line:light-dark(#c9d6df,#2b4256);--edge:light-dark(#7d8d98,#5f7a8f)} /* --edge: borders of controls, 3:1 against their background */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -242,7 +245,7 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 // Versioned module URLs (MODULES.md): bump VERSION on every deploy. Every module in MODULES loads as
 // name.js?v=VERSION through the import map below (the worker reads it from its own URL), so a page
 // never mixes files from two deploys. A module missing from MODULES loads unversioned: test/versions.mjs checks.
-const VERSION = '2026-12-13.8';
+const VERSION = '2026-12-13.9';
 const MODULES = ['app', 'core', 'palette', 'mesh', 'nbt', 'zip', 'export-common', 'export-java', 'export-bedrock', 'ingame', 'lock',
   'view3d', 'depth', 'cutout', 'live', 'gallery', 'guide', 'share', 'config',
   'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'song', 'song-ui', 'redstone', 'export-redstone', 'gamever'];

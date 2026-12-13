@@ -1,16 +1,19 @@
 // Headless-Chrome harness for the front page (no npm deps: Chrome DevTools Protocol over Node's WebSocket).
-//   node test/browser.mjs timing|warm <url> [runs]     first-paint marks (cache off | after one priming load), 375x812 phone + 1280x800 desktop
+//   node test/browser.mjs timing|warm <url> [runs]     first-paint marks (cache off | after one priming load, then about:blank), 375x812 phone + 1280x800 desktop
 //   PHOTO=<jpg> node test/browser.mjs shots <url> <outdir>   screenshots of the proof states at both sizes (PHOTO: own-photo build)
 //   node test/browser.mjs og <url> <out.png>            1200x630 social card from a real build render (our own renderer)
 //   node test/browser.mjs songthumb <url> <out.webp>    gallery thumbnail of the example song machine
 //   node test/browser.mjs model <url?probe> <out.json>   dump the model on show (for guide page counts)
 //   node test/browser.mjs masks <url> <dir>              bake gallery/<id>-mask.png with the app's cutout model
+//   node test/browser.mjs job <url> <out.bin>            bake gallery/<first id>-job.bin (the first example's first build input)
 // Downloads are intercepted in the page (URL.createObjectURL + <a>.click wrapped), so nothing lands on disk.
 // CHROME=<path> overrides the browser. Each run uses a fresh profile in the OS temp dir.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { jobHash } from './job.mjs';
+import { ITEMS, JOB_HEAD } from '../gallery.js';
 
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -49,6 +52,8 @@ const INTERCEPT = `(() => { // downloads never complete; the last saved blob is 
   HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__lastDownload = this.download; return; } return HTMLElement.prototype.click.call(this); };
   window.__lt = []; try { new PerformanceObserver(l => window.__lt.push(...l.getEntries().map(e => [Math.round(e.startTime), Math.round(e.duration)]))).observe({ type: 'longtask', buffered: true }); } catch {}
   window.print = () => { window.__printed = (window.__printed || 0) + 1; };
+  const post = Worker.prototype.postMessage; window.__jobs = []; // build jobs sent to the pipeline worker (the job bake reads them)
+  Worker.prototype.postMessage = function (m, t) { if (m && m.rgba) window.__jobs.push(m); return post.call(this, m, t); };
 })()`;
 
 async function page(c, url, { w, h, mobile }) {
@@ -89,7 +94,8 @@ async function timing(url, runs = 5, warm = false) { // warm: one priming load, 
       const c = await launch();
       try {
         await c.send('Network.setCacheDisabled', { cacheDisabled: !warm });
-        if (warm) { await page(c, url, size); await until(c, ready); }
+        // warm: the priming page is left first, so its teardown (worker, WebGL, late work) is not timed as the next load
+        if (warm) { await page(c, url, size); await until(c, ready); await c.send('Page.navigate', { url: 'about:blank' }); await sleep(300); }
         await page(c, url, size);
         await until(c, `performance.getEntriesByName('blockshot:first-frame').length > 0`);
         out[name].push(await ev(c, `(() => { const g = n => Math.round(performance.getEntriesByName(n)[0]?.startTime ?? -1);
@@ -151,7 +157,7 @@ async function og(url, out) {
   const c = await launch();
   try {
     await page(c, url, { w: 1280, h: 800, mobile: false });
-    await until(c, ready); await settle(c);
+    await until(c, ready); await until(c, '!!window.__bs.S.img'); await settle(c);
     const b64 = await ev(c, `(async () => {
       const { view, S } = window.__bs, W = 1200, H = 630, c = document.createElement('canvas'); c.width = W; c.height = H;
       const g = c.getContext('2d');
@@ -243,7 +249,36 @@ async function masks(url, dir) {
   } finally { await c.close(); }
 }
 
+// Bake the first example's first build input: the job app.js sends the worker when the example is picked the normal
+// way (photo + mask + depth loaded, cut out and downscaled in the page), with its depth resampled to the build size
+// (what the worker does first). Checks that the prebaked first build and the normal one give the same model.
+async function job(url, out) {
+  const c = await launch(), item = ITEMS[0];
+  try {
+    await page(c, url + (url.includes('?') ? '&' : '?') + 'probe', { w: 1280, h: 800, mobile: false });
+    await until(c, ready); await until(c, '!!window.__bs.S.img'); await settle(c);
+    const grid = `(() => { const m = window.__bs.S.m; let h = 0; for (const a of [m.grid, m.shape || []]) for (const v of a) h = Math.imul(h ^ v, 16777619) >>> 0; return [m.sx, m.sy, m.sz, m.total, h].join(' '); })()`;
+    const first = await ev(c, grid), sent = await ev(c, 'window.__jobs.length');
+    // pick another example, then this one again: the normal path (no prebaked job)
+    await ev(c, `document.querySelector('.gal-row button[title="${ITEMS[1].title}"]').click()`);
+    await until(c, `window.__jobs.length > ${sent}`); await settle(c);
+    const n = await ev(c, 'window.__jobs.length');
+    await ev(c, `document.querySelector('.gal-row button[title="${item.title}"]').click()`);
+    await until(c, `window.__jobs.length > ${n}`); await settle(c);
+    const again = await ev(c, grid);
+    const r = await ev(c, `(async () => {
+      const { resample } = await import('./core.js'), j = window.__jobs.at(-1), d = j.depth;
+      const depth = resample(d.data, d.w, d.h, j.w, j.h), b64 = a => { let s = ''; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+      return { w: j.w, h: j.h, rgba: b64(j.rgba), depth: b64(depth) };
+    })()`);
+    if (r.w !== item.settings.w) throw new Error(`job width ${r.w} is not ${item.id} settings.w ${item.settings.w}`);
+    const head = Buffer.alloc(JOB_HEAD); head.write('BSJ1', 0, 'latin1'); head.writeUInt16LE(r.w, 4); head.writeUInt16LE(r.h, 6); jobHash(item).copy(head, 8);
+    writeFileSync(out, Buffer.concat([head, Buffer.from(r.rgba, 'base64'), Buffer.from(r.depth, 'base64')]));
+    console.log('saved', out, `${r.w} x ${r.h}`, '| model from the file on show:', first, '| normal path:', again, first === again ? 'SAME' : 'DIFFERENT (bake again: the file was stale)');
+  } finally { await c.close(); }
+}
+
 const [cmd, url, arg] = process.argv.slice(2);
-const run = { timing: () => timing(url, +(arg || 5)), warm: () => timing(url, +(arg || 5), true), shots: () => shots(url, arg), og: () => og(url, arg), songthumb: () => songthumb(url, arg), model: () => model(url, arg), masks: () => masks(url, arg) }[cmd];
+const run = { timing: () => timing(url, +(arg || 5)), warm: () => timing(url, +(arg || 5), true), shots: () => shots(url, arg), og: () => og(url, arg), songthumb: () => songthumb(url, arg), model: () => model(url, arg), masks: () => masks(url, arg), job: () => job(url, arg) }[cmd];
 if (!run || !url) { console.error('usage: node test/browser.mjs timing|shots|og|songthumb <url> [arg]'); process.exit(2); }
 await run();

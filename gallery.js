@@ -76,8 +76,18 @@ export function load(item) {
   }
   return loaded.get(item.id);
 }
-// Start fetching the first item while three.js and the rest of the page load.
-export const first = load(ITEMS[0]);
+// W16: the first item's first build input, prebaked: gallery/<id>-job.bin holds exactly what app.js would send the
+// worker for it at its settings (the cut-out photo downscaled to w x h RGBA, and the depth resampled to w x h), so the
+// first 3D frame needs no image decode, cutout or canvas readback (each one a GPU round trip on a phone). The photo,
+// depth and mask still load, after that first frame. Fetched while three.js and the rest of the page load.
+// Format: 'BSJ1', u16 w, u16 h, 32-byte sha256 of the sources (jobHash), then w*h*4 RGBA bytes, then w*h float32 depth.
+// Re-bake (after a change to the item's photo, depth, mask or settings): node test/browser.mjs job <url> gallery/<id>-job.bin
+export const JOB_HEAD = 40;
+export const firstJob = fetch(file(ITEMS[0].id, '-job.bin')).then(r => r.ok ? r.arrayBuffer() : null).then(b => {
+  const v = b && new DataView(b), w = v?.getUint16(4, true), h = v?.getUint16(6, true);
+  if (!v || String.fromCharCode(...new Uint8Array(b, 0, 4)) !== 'BSJ1' || w !== ITEMS[0].settings.w || b.byteLength !== JOB_HEAD + w * h * 8) return null;
+  return { w, h, rgba: new Uint8ClampedArray(b, JOB_HEAD, w * h * 4), depth: new Float32Array(b, JOB_HEAD + w * h * 4, w * h) };
+}).catch(() => null);
 
 const CSS = `
 .gal{min-width:0}
