@@ -5,13 +5,13 @@
 // has its own small writers here, on the shared NBT / zip / placement helpers.
 import { n, encode, gzip, DATA_VERSION, packLitematica } from './nbt.js';
 import { zip } from './zip.js';
+import { PACK_MIN, PACK_MAX } from './export-java.js';
 import { FACINGS, worldOf, tiles, dispatcher } from './export-common.js';
 import { BEDROCK_BLOCK_VERSION, BEDROCK_TILE } from './export-bedrock.js';
 import { JAVA_TILE } from './export-java.js';
 import { signLines } from './export-museum.js';
 
 const ROT = { n: 'none', s: '180', e: 'clockwise_90', w: 'counterclockwise_90' }; // copy: export-java.js keeps it private
-const PACK_MIN = 15, PACK_MAX = 129;                                             // copy: export-java.js keeps it private
 
 // Slug from the song title + a hash of the machine, so two machines never overwrite each other in one world.
 export function machineSlug(m) {

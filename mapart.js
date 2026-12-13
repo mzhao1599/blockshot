@@ -8,7 +8,7 @@
 // A map covers 128 x 128 blocks starting at x and z = -64 + 128k (MapItemSavedData.createFresh).
 import { BLOCKS, PALETTES, oklab } from './core.js';
 import { MAP_SHADES, BLOCK_MAP_COLOR } from './mapcolors.js';
-import { structureNbt, JAVA_TILE } from './export-java.js';
+import { structureNbt, JAVA_TILE, PACK_MIN, PACK_MAX } from './export-java.js';
 import { tiles, usedBlocks, buildSlug } from './export-common.js';
 import { zip } from './zip.js';
 
@@ -136,7 +136,6 @@ export function buildMapArt(rgba, w, h, { palette = 'cheap', stair = false, dith
 // reference row just north of it, at the runner's feet height, image top = north. No rotation, no macros
 // (works on 1.20.1+). No air is written (a staircase box is mostly air): pick a flat spot with nothing above
 // it; grass at feet level under a raised block is hidden by it anyway.
-const PACK_MIN = 15, PACK_MAX = 129; // mirrors export-java.js (not exported there): keep in step
 const O = 'bs_map';
 export async function mapDatapack(m, { name = 'map art' } = {}) {
   const slug = buildSlug(m, name), ts = tiles(m.sx, m.sy, m.sz, JAVA_TILE), used = usedBlocks(m), nbts = [];

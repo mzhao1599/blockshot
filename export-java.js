@@ -6,7 +6,7 @@ import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, dispatcher } from './ex
 
 // Data pack formats: 15 = 1.20.1 ... 129 = 26.4. Old games read pack_format/supported_formats,
 // 1.21.9+ reads min_format/max_format (and requires the old fields too when the range starts below 82).
-const PACK_MIN = 15, PACK_MAX = 129;
+export const PACK_MIN = 15, PACK_MAX = 129; // datapack format range; mapart.js and export-redstone.js import it
 // /place template has no size cap, but 48 per axis keeps every tile structure-block sized and keeps the
 // game's "is this area loaded" check small.
 export const JAVA_TILE = [48, 48, 48];
