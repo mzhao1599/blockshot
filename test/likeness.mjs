@@ -61,4 +61,11 @@ for (let x = 12; x < 18; x++) for (let y = 0; y < 4; y++) set(x, y, 0);         
 set(10, 9, 9); set(11, 9, 9); set(11, 9, 8);                                     // 3 floating
 removeIslands(I);
 ok(I.total === 88 && I.counts.get(5) === 88, `removeIslands keeps 64 + 24, drops the 3-block floater (total ${I.total})`);
+// 4. relief step: a part starting one block above its neighbor touches it only along an edge; it stays
+const R = { sx: 4, sy: 1, sz: 30, grid: new Int16Array(120).fill(-1), counts: new Map(), total: 0 };
+for (let z = 2; z < 30; z++) R.grid[z * 4 + 0] = 5;   // tall column, z 2..29 (28)
+R.grid[1 * 4 + 1] = 5;                                // low neighbor at z 1 only: edge contact
+removeIslands(R);
+const left = R.grid.filter(b => b >= 0).length;
+ok(left === 29, `removeIslands keeps edge-touching relief steps (${left} of 29 left)`);
 process.exit(bad ? 1 : 0);

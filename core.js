@@ -342,7 +342,6 @@ export function inflate(keep, w, h) {
 // stands alone and reads from the front and from the side (not meant for straight behind).
 // Thickness grows like sqrt(distance to the silhouette edge) (a rotund profile, capped by each part's
 // own half-width), mirrored front and back; the depth model's relief goes on the front only.
-// Reusable by any mask source (e.g. a later multi-photo carving mode): it needs only mask + depth + colors.
 // blocks: front color per pixel; dark: darker match for side/back voxels (behind the center plane).
 // depth: 0..1 within the mask (smoothed), or null. scale: thickness multiplier (1 = natural).
 export function voxelizeStatue({ blocks, dark, depth, mask: keep, shape, w, h, scale = 1, solid }) {
@@ -383,7 +382,8 @@ export function voxelizeStatue({ blocks, dark, depth, mask: keep, shape, w, h, s
   return { sx, sy, sz, grid, total, counts };
 }
 
-// Remove floating islands: 3D 6-connected components; keep the biggest and any part at least
+// Remove floating islands: 3D components (blocks sharing a face or an edge, so relief steps where a
+// column starts one block above its neighbor stay joined); keep the biggest and any part at least
 // `minKeep` blocks and 5% of the biggest. Rebuilds counts and total. In place; returns the model.
 export function removeIslands(m, minKeep = 12) {
   const { sx, sy, sz, grid } = m, n = grid.length, label = new Int32Array(n).fill(-1), sizes = [];
@@ -398,8 +398,14 @@ export function removeIslands(m, minKeep = 12) {
       const i = stack[--top];
       cnt++;
       const x = i % sx, z = ((i / sx) | 0) % sz, y = (i / SL) | 0;
-      const nb = [x > 0 ? i - 1 : -1, x < sx - 1 ? i + 1 : -1, z > 0 ? i - sx : -1, z < sz - 1 ? i + sx : -1, y > 0 ? i - SL : -1, y < sy - 1 ? i + SL : -1];
-      for (const j of nb) if (j >= 0 && grid[j] >= 0 && label[j] < 0) { label[j] = id; stack[top++] = j; }
+      for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const k = (dx !== 0) + (dy !== 0) + (dz !== 0);
+        if (k === 0 || k === 3) continue; // faces and edges, not corners
+        const X = x + dx, Y = y + dy, Z = z + dz;
+        if (X < 0 || Y < 0 || Z < 0 || X >= sx || Y >= sy || Z >= sz) continue;
+        const j = i + dx + dz * sx + dy * SL;
+        if (grid[j] >= 0 && label[j] < 0) { label[j] = id; stack[top++] = j; }
+      }
     }
     sizes.push(cnt);
   }

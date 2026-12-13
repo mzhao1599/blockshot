@@ -107,8 +107,17 @@ function judge(c, depth) {
   const side = (len, at) => { let s = 0; for (let i = 0; i < len; i++) s += logit[at(i)] > 0; return s / len; };
   const touch = side(mh, i => i * mw) + side(mh, i => i * mw + mw - 1) + side(mw, i => i) + 0.35 * side(mw, i => (mh - 1) * mw + i);
   const contrast = depth && n && n < mw * mh ? din / n - dout / (mw * mh - n) : 0;
-  c.cov = cov; c.contrast = contrast; c.touch = touch;
-  c.score = c.iou + 1.2 * contrast - 0.6 * touch;
+  // ground (road, plaza, water) gets steadily nearer toward the bottom of the photo: depth tracks y
+  let ground = 0;
+  if (depth && n > 8) {
+    let sy = 0, sd = 0, syy = 0, sdd = 0, syd = 0;
+    for (let p = 0; p < mw * mh; p++) if (logit[p] > 0) { const y = (p / mw) | 0, d = depth[p]; sy += y; sd += d; syy += y * y; sdd += d * d; syd += y * d; }
+    const vy = syy / n - (sy / n) ** 2, vd = sdd / n - (sd / n) ** 2;
+    ground = vy > 0 && vd > 0 ? (syd / n - sy / n * sd / n) / Math.sqrt(vy * vd) : 0;
+  }
+  const centre = logit[(mh >> 1) * mw + (mw >> 1)] > 0;
+  c.cov = cov; c.contrast = contrast; c.touch = touch; c.ground = ground;
+  c.score = c.iou + 1.2 * contrast - 0.6 * touch - 2 * Math.max(0, ground - 0.5) + (centre ? 0.15 : 0);
   return c;
 }
 
@@ -166,13 +175,13 @@ export async function auto(url, depth) {
     const blob = nearBlob(g, mw, mh);
     if (blob) {
       cands.push(...(await decode([[...blob.pt, 1], ...CORNERS], null)).map(c => ({ ...c, from: 'near' })));
-      cands.push(...(await decode([], blob.box)).map(c => ({ ...c, from: 'box' })));
+      cands.push(...(await decode([[...blob.pt, 1]], blob.box)).map(c => ({ ...c, from: 'box' }))); // the model needs a point with a box
     }
   }
   cands = cands.map(c => judge(c, g)).filter(c => c.cov >= 0.05 && c.cov <= 0.85).sort((a, b) => b.score - a.score);
   later();
   const best = cands[0];
-  const all = cands.map(c => ({ from: c.from, iou: +c.iou.toFixed(3), cov: +c.cov.toFixed(3), contrast: +c.contrast.toFixed(3), touch: +c.touch.toFixed(2), score: +c.score.toFixed(3) }));
+  const all = cands.map(c => ({ from: c.from, iou: +c.iou.toFixed(3), cov: +c.cov.toFixed(3), contrast: +c.contrast.toFixed(3), touch: +c.touch.toFixed(2), ground: +c.ground.toFixed(2), score: +c.score.toFixed(3) }));
   if (!best) return { found: false, all };
   return { found: best.score > 0.55, cov: best.cov, score: best.score, mask: toMask(best), all };
 }
