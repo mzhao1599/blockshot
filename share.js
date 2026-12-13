@@ -139,7 +139,7 @@ async function recorded(view, W, H, painter, onProgress) {
   const type = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
     .find(t => MediaRecorder.isTypeSupported(t));
   const stream = painter.canvas.captureStream(0), track = stream.getVideoTracks()[0];
-  // requestFrame lives on the track (Chrome, Safari) or the stream (older Firefox)
+  // requestFrame lives on the track (Chrome) or, in some browsers, the stream (Firefox: unverified)
   const push = track.requestFrame ? () => track.requestFrame() : stream.requestFrame ? () => stream.requestFrame() : () => {};
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: W >= 1080 ? 8e6 : 4e6 }), parts = [];
   rec.ondataavailable = e => e.data.size && parts.push(e.data);
