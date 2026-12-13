@@ -36,7 +36,7 @@ for title, rows in ((f'palette /testforblock mismatches ({len(tfb)}):', tfb[:40]
 # w11-museum: sign text read back in game by the check pack's script ("BSSIGN x y z <block> <json text>")
 want = [l.rstrip('\n').split(' ', 4) for l in open(f'{W}/expect.txt', encoding='utf-8') if l.startswith('SIGN')]
 if want:
-    got = {tuple(m[1:4]): (m[4], m[5]) for m in re.finditer(r'BSSIGN (-?\d+) (-?\d+) (-?\d+) (\S+) (.*)', log)}
+    got = {m.group(1, 2, 3): (m[4], m[5]) for m in re.finditer(r'BSSIGN (-?\d+) (-?\d+) (-?\d+) (\S+) (.*)', log)}
     bad = [(x, y, z, got.get((x, y, z))) for _, x, y, z, lines in want
            if got.get((x, y, z), ('', 'null'))[0] != 'minecraft:standing_sign' or json.loads(got[(x, y, z)][1] or 'null') != '\n'.join(json.loads(lines))]
     print(f'signs read back in game: {len(want) - len(bad)} of {len(want)}' + (f'  e.g. {bad[:3]}' if bad else ''))

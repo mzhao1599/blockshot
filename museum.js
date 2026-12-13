@@ -7,7 +7,8 @@ const CSS = `#museumTray{list-style:none;margin:6px 0;padding:0;display:flex;fle
 #museumTray img{width:76px;height:57px;object-fit:cover;border-radius:6px;display:block;background:var(--line)}
 #museumTray input{width:100%;box-sizing:border-box;font:12px Inter,system-ui,sans-serif;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);padding:2px 4px;margin-top:2px}
 #museumTray button{position:absolute;top:2px;right:2px;width:24px;min-height:24px;height:24px;padding:0;border-radius:12px;font-size:14px;line-height:1}
-#museum small{color:var(--mute);display:block}`;
+#museum small,#museumHow{color:var(--mute);display:block;font-size:14px}
+#museumHow{margin:6px 0;padding-left:20px}`;
 
 // tiny IndexedDB key-value: one record holds the whole museum
 const idb = (mode, fn) => new Promise((ok, no) => {
@@ -25,6 +26,7 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
 <div id="museumBox" hidden>
   <ul id="museumTray" aria-label="Builds in my museum"></ul>
   <div class="row"><button class="go" id="museumJava">Museum: Java</button><button class="go" id="museumBedrock">Museum: Bedrock</button></div>
+  <ol id="museumHow" hidden></ol>
 </div>
 <small id="museumMsg" role="status"></small>`;
   slot.append(box);
@@ -34,6 +36,7 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
   const save = async () => { try { await idb('readwrite', s => s.put(items.map(toStored), 'items')); } catch (e) { console.warn('museum not saved', e); } };
   function draw() {
     $('museumBox').hidden = !items.length;
+    $('museumHow').hidden = true; // steps belong to the last download
     $('museumAdd').textContent = items.length ? `Add to my museum (${items.length} of ${MUSEUM_MAX_ITEMS})` : 'Add to my museum';
     const ul = $('museumTray');
     ul.replaceChildren(...items.map((it, k) => {
@@ -61,14 +64,15 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
   });
 
   async function download(btn, make, info) {
-    btn.disabled = true; msg('Packing your museum…');
+    btn.disabled = true; msg('Packing your museum…'); $('museumHow').hidden = true;
     try {
       const bytes = await make(items), inf = info(items), a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
       a.download = inf.file;
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      msg(inf.steps.join(' '));
+      msg('Downloaded. To place your museum:');
+      const how = $('museumHow'); how.replaceChildren(...inf.steps.map(s => Object.assign(document.createElement('li'), { textContent: s }))); how.hidden = false;
     } catch (e) { console.error(e); msg('Could not pack the museum. Try removing a build.'); }
     finally { btn.disabled = false; }
   }
