@@ -38,11 +38,13 @@ export function parseMidi(bytes) {
   const hl = u32(), format = u16(), ntrk = u16(), div = u16();
   p = 8 + hl;
   if (div & 0x8000) throw new Error('SMPTE-timed MIDI files are not supported.');
+  if (!div) throw new Error('This MIDI file has no timing (division 0).');
   const raw = [], tempos = [];
+  let base = 0; // format 2: each track is its own pattern; they play one after another (track k starts where k-1 ended)
   for (let t = 0; t < ntrk && p + 8 <= b.length; t++) {
     const id = str(4), len = u32(), end = Math.min(b.length, p + len);
     if (id !== 'MTrk') { p = end; t--; continue; }
-    let tick = 0, run = 0;
+    let tick = base, run = 0;
     const prog = new Uint8Array(16), on = new Map();
     while (p < end) {
       tick += vlq();
@@ -50,7 +52,8 @@ export function parseMidi(bytes) {
       if (st & 0x80) p++; else st = run; // running status
       if (st === 0xFF) {
         const type = b[p++], n = vlq();
-        if (type === 0x51 && n === 3) tempos.push([tick, b[p] << 16 | b[p + 1] << 8 | b[p + 2]]);
+        const us = b[p] << 16 | b[p + 1] << 8 | b[p + 2];
+        if (type === 0x51 && n === 3 && us > 0) tempos.push([tick, us]); // tempo 0 would stop time: ignored
         p += n; if (type === 0x2F) break;
         continue;
       }
@@ -68,13 +71,18 @@ export function parseMidi(bytes) {
     }
     for (const k of [...on.keys()]) close(k, tick);
     p = end;
+    if (format === 2) base = tick;
     function close(k, at) { const s = on.get(k); if (!s) return; on.delete(k); raw.push({ ...s, end: at, track: t }); }
   }
   // tempo map (any track, format 0 or 1): ticks -> seconds
   tempos.sort((x, y) => x[0] - y[0]);
   const map = [[0, 0, 500000]]; // [tick, seconds at tick, microseconds per quarter]
   for (const [tk, us] of tempos) { const [t0, s0, u0] = map[map.length - 1]; map.push([tk, s0 + (tk - t0) * u0 / div / 1e6, us]); }
-  const sec = tk => { let k = map.length - 1; while (map[k][0] > tk) k--; const [t0, s0, u0] = map[k]; return s0 + (tk - t0) * u0 / div / 1e6; };
+  const sec = tk => { // binary search: the last tempo change at or before tick tk
+    let lo = 0, hi = map.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (map[mid][0] <= tk) lo = mid; else hi = mid - 1; }
+    const [t0, s0, u0] = map[lo]; return s0 + (tk - t0) * u0 / div / 1e6;
+  };
   const notes = raw.map(r => ({ t: sec(r.tick), dur: Math.max(0, sec(r.end) - sec(r.tick)), pitch: r.pitch, vel: r.vel, ch: r.ch, prog: r.prog, track: r.track }))
     .sort((x, y) => x.t - y.t || x.pitch - y.pitch);
   return { format, notes, bpm: 60e6 / (tempos[0]?.[1] ?? 500000) };
@@ -147,9 +155,11 @@ export function drumInstrument(key) {
 // ---------- tempo fit ----------
 // Song time g seconds per redstone tick: choose g so onsets land on whole ticks (small rounding error) without
 // slowing or speeding the song much. Returns { g, err } (err = mean |rounding| in ticks).
+const FIT_MAX = 4000; // onsets scored per grid; a longer list is thinned evenly (301 grids x every onset is slow)
 export function fitGrid(onsets) {
-  const t = [...new Set(onsets.map(x => Math.round(x * 1000) / 1000))].sort((a, b) => a - b);
+  let t = [...new Set(onsets.map(x => Math.round(x * 1000) / 1000))].sort((a, b) => a - b);
   if (t.length < 2) return { g: TICK, err: 0 };
+  if (t.length > FIT_MAX) { const k = t.length / FIT_MAX; t = Array.from({ length: FIT_MAX }, (_, i) => t[Math.floor(i * k)]); }
   let best = null;
   for (let g = 0.05; g <= 0.2 + 1e-9; g += 0.0005) {
     let e = 0;
@@ -170,7 +180,12 @@ export function fitGrid(onsets) {
 export function arrange(notes, { maxSeconds = MAX_SECONDS, maxChord = MAX_CHORD } = {}) {
   notes = notes.filter(n => n.vel > 0 && n.pitch >= 0 && n.pitch < 128);
   if (!notes.length) throw new Error('No notes found in this song.');
-  const t0 = Math.min(...notes.map(n => n.t));
+  let t0 = Infinity; for (const n of notes) if (n.t < t0) t0 = n.t; // a loop: Math.min(...notes) overflows the stack on big songs
+  // the slowest grid (0.2 s per tick) fits 2 x maxSeconds of the song: anything later is cut for every grid, so drop it
+  // before the tempo fit (a long song then costs no more than a short one)
+  const far = t0 + 2 * maxSeconds, kept = notes.filter(n => n.t <= far);
+  let cut = notes.length - kept.length;
+  notes = kept;
   const { g, err } = fitGrid(notes.map(n => n.t));
   // each track (+channel, program) keeps its instrument family and moves by whole octaves as one, so its tune keeps
   // its shape: the shift that puts the most of its notes in the instrument's range (a glockenspiel part goes up)
@@ -187,7 +202,7 @@ export function arrange(notes, { maxSeconds = MAX_SECONDS, maxChord = MAX_CHORD 
     v.s = best;
   }
   const byTick = new Map();
-  let folded = 0, cut = 0;
+  let folded = 0;
   const maxTick = Math.floor(maxSeconds / TICK);
   for (const n of notes) {
     const tick = 1 + Math.round((n.t - t0) / g);
