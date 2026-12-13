@@ -189,6 +189,7 @@ function starter() {
   return c.toDataURL('image/png');
 }
 // ---------- w3-likeness: subject cutout + statue controls (owner: w3-likeness) ----------
+const TAP_HINT = 'Wrong thing? Tap the subject in the photo.', probe = new URLSearchParams(location.search).has('probe');
 function source() { return subjectOn() ? S.cut.img : S.img; }
 function subjectOn() { return !!(S.cut && S.cut.on); }
 $('slot-controls').insertAdjacentHTML('afterbegin', `
@@ -198,7 +199,7 @@ $('slot-controls').insertAdjacentHTML('afterbegin', `
     <label class="check"><input type="radio" name="cutMode" value="scene"> Keep the whole scene</label>
   </div>
   <canvas id="cutView" style="width:100%;border-radius:8px;cursor:crosshair;margin-top:6px" aria-label="Your photo with the subject highlighted. Tap the subject if the wrong thing is picked."></canvas>
-  <small id="cutHint" style="color:var(--mute)">Wrong thing? Tap the subject in the photo.</small>
+  <small id="cutHint" style="color:var(--mute)">${TAP_HINT}</small>
   <label class="check"><input type="checkbox" id="statue" checked> Statue: stands free, rounded back</label>
 </div>`);
 const cutHint = t => { $('cutHint').textContent = t; };
@@ -207,6 +208,7 @@ function showCut() {
   $('cutBox').hidden = !S.cut;
   $('c').closest('label').hidden = on; // the depth cut is not needed when the subject is cut out
   $('statue').closest('label').hidden = !on;
+  document.querySelector(`[name=cutMode][value=${on ? 'subject' : 'scene'}]`).checked = true;
   labels();
   if (!S.cut) return;
   const cv = $('cutView'), iw = S.img.naturalWidth, ih = S.img.naturalHeight, k = Math.min(1, 480 / Math.max(iw, ih));
@@ -237,10 +239,8 @@ async function runCutout(mine) {
     if (mine !== S.busy) return;
     status(r.found ? 'Done. The subject is cut out as a free-standing statue. Drag to spin it.' : 'Done. No clear subject, so this keeps the whole scene.');
     if (r.mask) setMask(r.mask, r.found); else showCut();
-    if (!r.found) document.querySelector('[name=cutMode][value=scene]').checked = true;
-    else document.querySelector('[name=cutMode][value=subject]').checked = true;
-    cutHint(r.found ? 'Wrong thing? Tap the subject in the photo.' : 'No clear subject, so this keeps the whole scene. Tap something in the photo to cut it out.');
-    window.__cut = r.all; // diagnostics for the proof probe
+    cutHint(r.found ? TAP_HINT : 'No clear subject, so this keeps the whole scene. Tap something in the photo to cut it out.');
+    if (probe) window.__cut = r.all; // candidate scores for the proof probe
   } catch (e) {
     console.error(e);
     if (mine === S.busy) { S.cut = null; showCut(); status('The cutout AI could not run here, so this keeps the whole scene.'); }
@@ -248,7 +248,7 @@ async function runCutout(mine) {
 }
 for (const r of document.querySelectorAll('[name=cutMode]')) r.addEventListener('change', () => {
   if (!S.cut) return;
-  if (r.value === 'subject' && !S.cut.mask) { cutHint('Tap the subject in the photo first.'); document.querySelector('[name=cutMode][value=scene]').checked = true; return; }
+  if (r.value === 'subject' && !S.cut.mask) { cutHint('Tap the subject in the photo first.'); showCut(); return; }
   S.cut.on = r.value === 'subject'; showCut(); rebuild();
 });
 $('statue').addEventListener('change', () => { labels(); rebuild(); });
@@ -259,12 +259,11 @@ $('cutView').addEventListener('click', async e => {
   try {
     const r = await cutout.pick(S.url, (e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, S.depth);
     if (mine !== S.busy) return;
-    document.querySelector('[name=cutMode][value=subject]').checked = true;
     setMask(r.mask, true);
-    cutHint('Wrong thing? Tap the subject in the photo.');
+    cutHint(TAP_HINT);
   } catch (err) { console.error(err); cutHint('That did not work. Try tapping again.'); }
 });
-if (new URLSearchParams(location.search).has('probe')) window.__bs = { view, S }; // proof probe hook
+if (probe) window.__bs = { view, S }; // proof probe hook
 // ---------- end w3-likeness ----------
 
 labels();

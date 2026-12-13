@@ -20,21 +20,22 @@ function prep(rgba, W, H, d, alpha, opts) {
   if (opts.subject) cleanMask(mask, W, H);
   let depth = null;
   if (d) depth = smoothDepth(normalizeDepth(resample(d.data, d.w, d.h, W, H), mask), rgba, mask, W, H);
-  cache = { key, v: { mask, depth, shape: opts.subject ? inflate(mask, W, H) : null } };
+  cache = { key, v: { mask, depth, shape: null } }; // shape: statue body, filled on first statue build
   return cache.v;
 }
 
 function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
   try {
     const t0 = performance.now();
-    const { mask, depth: nd, shape } = prep(rgba, W, H, dsrc, alpha, opts);
-    const keep = Uint8Array.from(mask);
+    const pre = prep(rgba, W, H, dsrc, alpha, opts), { mask, depth: nd } = pre;
     let model;
     if (opts.subject && opts.statue) {
-      const blocks = matchBlocks(rgba, keep, W, H, opts.palette, opts.dither);
-      const dark = matchBlocks(rgba, keep, W, H, opts.palette, 0, 0.82);
-      model = voxelizeStatue({ blocks, dark, depth: nd, mask: keep, shape, w: W, h: H, scale: opts.maxDepth / 20, solid: opts.solid });
+      const shape = pre.shape || (pre.shape = inflate(mask, W, H));
+      const blocks = matchBlocks(rgba, mask, W, H, opts.palette, opts.dither);
+      const dark = matchBlocks(rgba, mask, W, H, opts.palette, 0, 0.82);
+      model = voxelizeStatue({ blocks, dark, depth: nd, mask, shape, w: W, h: H, scale: opts.maxDepth / 20, solid: opts.solid });
     } else {
+      const keep = Uint8Array.from(mask); // the depth cut below edits it
       const depth = nd || new Float32Array(W * H).fill(1);
       const cut = nd && !opts.subject ? opts.cut : 0;
       for (let p = 0; p < W * H; p++) if (depth[p] < cut) keep[p] = 0;

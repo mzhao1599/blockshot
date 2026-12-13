@@ -12,6 +12,7 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `pipeline.worker.js` | module Web Worker: match + voxelize + mesh | message shape below |
 | `view3d.js` | three.js scene, framing, layer clipping, capture | API below |
 | `depth.js` | depth model load + run | API below |
+| `cutout.js` | subject cutout model (SlimSAM, Apache-2.0), auto prompt + tap to pick, masked crop | API below |
 
 ## Mount slots (index.html)
 
@@ -35,12 +36,17 @@ Request (main -> worker):
 { id, rgba: Uint8ClampedArray w*h*4, w, h,
   depth: { data: Float32Array (bigger = nearer), w, h, ver } | null,   // raw model output; ver changes per photo
   alpha?: Uint8Array w*h,   // optional cutout mask; default = rgba alpha
-  opts: { palette, dither (0..1), maxDepth (blocks), cut (0..1), solid } }
+  opts: { palette, dither (0..1), maxDepth (blocks), cut (0..1), solid,
+          subject: 0 | maskVersion,   // non-zero: rgba is the cut-out subject (mask in rgba alpha), depth is cropped to it
+          statue: bool } }             // with subject: two-sided free-standing build; maxDepth/20 = thickness scale
 ```
 Response (worker -> main): `{ id, model, mesh, ms: { model, mesh } }` or `{ id, error }`.
 `model.grid` and the `mesh` arrays are transferred. `mesh` is the output of `meshModel` (below).
 
 Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job runs only mark it dirty; when the reply lands the newest settings are sent. Replies for an older photo are dropped (`validFrom`).
+
+Worker steps: mask (alpha >= 80 for a subject, else 128; specks dropped, pin holes filled) -> depth normalized inside the mask + 3x3 median + joint bilateral -> matchBlocks (exact, 32^3 Oklab candidate grid per palette) -> `voxelizeStatue` (subject + statue) or `voxelize` (relief) -> `removeIslands` (face+edge connected; keeps the biggest part and parts >= 12 blocks and 5% of it).
+In statue mode `sz` is back + front thickness: z < center plane is the back half (darker matched colors), front faces still +Z.
 
 ## Mesh (`mesh.js`)
 
@@ -64,6 +70,13 @@ Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job r
 - `ensure(progress?)` – load the model once (WebGPU fp16, else WASM q8). `progress(loadedBytes, totalBytes)`.
 - `preloadWhenIdle(progress?)` – start `ensure` when the visitor is idle (for a lazy policy; boot still loads at once today).
 - `estimate(url)` -> `{ data, w, h }`. If inference fails on WebGPU, rebuilds on WASM q8 and retries once.
+
+## cutout.js
+
+- `ensure(progress?)` – load SlimSAM once (WebGPU fp16, else WASM q8). Freed after 60 s idle (`release()`); `depth.js` frees its model after 90 s idle the same way.
+- `auto(url, depth)` -> `{ found, mask, cov, score, all }`. Candidates: centre point and a point in the near-depth blob (with and without corner negatives), 3 masks each; ranked by SAM score + depth contrast - frame-edge touch - ground-likeness. `found` = 5–85% of the frame, score > 0.55, depth contrast >= 0.1.
+- `pick(url, nx, ny, depth)` -> `{ mask }` for a tap (reuses the photo's embedding).
+- `cutImage(img, mask)` -> `{ canvas, box }` photo cropped to the mask box with the mask as alpha. `cropDepth(depth, box, ver)`.
 
 ## Timing
 

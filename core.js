@@ -13,8 +13,9 @@ export const PALETTES = {
 };
 
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-export function oklab(r, g, b) {
-  r = lin(r); g = lin(g); b = lin(b);
+export const oklab = (r, g, b) => oklabLinear(lin(r), lin(g), lin(b));
+// Oklab of a linear-light color (one copy of the matrices, shared with the per-pixel path).
+function oklabLinear(r, g, b) {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -72,7 +73,7 @@ export function matcher(paletteKey) {
     const c = (i0 * G + i1) * G + i2;
     return scan(l, a, b, cells[c] || fill(c, i0, i1, i2));
   };
-  M = { nearest, SL, SA, SB, SI, size: n, scan };
+  M = { nearest, SL, SA, SB, SI };
   matchers.set(paletteKey, M);
   return M;
 }
@@ -81,13 +82,8 @@ export function matcher(paletteKey) {
 function labPixels(rgba, n, k = 1) {
   const lab = new Float32Array(n * 3);
   for (let p = 0; p < n; p++) {
-    const r = LIN[rgba[p * 4]], g = LIN[rgba[p * 4 + 1]], b = LIN[rgba[p * 4 + 2]];
-    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    lab[p * 3] = (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s) * k;
-    lab[p * 3 + 1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-    lab[p * 3 + 2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+    const c = oklabLinear(LIN[rgba[p * 4]], LIN[rgba[p * 4 + 1]], LIN[rgba[p * 4 + 2]]);
+    lab[p * 3] = c[0] * k; lab[p * 3 + 1] = c[1]; lab[p * 3 + 2] = c[2];
   }
   return lab;
 }
@@ -197,7 +193,7 @@ export function resample(src, w0, h0, w, h) {
 // ---------- likeness: mask cleanup, depth smoothing, statue, islands ----------
 
 // Connected components of `on` (4-neighbor) in a w*h grid. Returns { label: Int32Array (-1 = off), sizes }.
-function components2d(on, w, h) {
+export function components2d(on, w, h) {
   const label = new Int32Array(w * h).fill(-1), sizes = [], stack = [];
   for (let p0 = 0; p0 < w * h; p0++) {
     if (!on[p0] || label[p0] >= 0) continue;
@@ -223,7 +219,7 @@ function components2d(on, w, h) {
 export function cleanMask(keep, w, h) {
   let total = 0;
   for (let p = 0; p < w * h; p++) total += keep[p] ? 1 : 0;
-  if (!total) return keep;
+  if (!total) return;
   const fg = components2d(keep, w, h), big = Math.max(...fg.sizes);
   const minPart = Math.max(3, total * 0.01);
   for (let p = 0; p < w * h; p++) if (keep[p] && fg.sizes[fg.label[p]] < minPart && fg.sizes[fg.label[p]] < big) keep[p] = 0;
@@ -235,7 +231,6 @@ export function cleanMask(keep, w, h) {
     const l = holes.label[p];
     if (l >= 0 && !edge[l] && holes.sizes[l] < Math.max(2, total * 0.005)) keep[p] = 1;
   }
-  return keep;
 }
 
 // Edge-aware depth smoothing inside the mask: 3x3 median, then a 5x5 joint bilateral filter
@@ -345,7 +340,7 @@ export function inflate(keep, w, h) {
 // blocks: front color per pixel; dark: darker match for side/back voxels (behind the center plane).
 // depth: 0..1 within the mask (smoothed), or null. scale: thickness multiplier (1 = natural).
 export function voxelizeStatue({ blocks, dark, depth, mask: keep, shape, w, h, scale = 1, solid }) {
-  const { half, rmax } = shape || inflate(keep, w, h);
+  const { half, rmax } = shape; // from inflate(mask)
   const F = new Int16Array(w * h), B = new Int16Array(w * h);
   let maxF = 0, maxB = 0;
   for (let p = 0; p < w * h; p++) {
@@ -366,7 +361,7 @@ export function voxelizeStatue({ blocks, dark, depth, mask: keep, shape, w, h, s
     const top = c + F[p], bot = c - B[p], x = u, y = h - 1 - v;
     let lo = top, hi = bot; // hollow: front shell down to the lowest neighbor front, back shell up to the highest neighbor back
     if (solid) { lo = bot; hi = top; } else {
-      for (const [du, dv] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const [du, dv] of N4) {
         const uu = u + du, vv = v + dv;
         const q = vv * w + uu, inside = uu >= 0 && vv >= 0 && uu < w && vv < h && F[q] >= 0;
         lo = Math.min(lo, inside ? c + F[q] : bot);
@@ -381,6 +376,8 @@ export function voxelizeStatue({ blocks, dark, depth, mask: keep, shape, w, h, s
   }
   return { sx, sy, sz, grid, total, counts };
 }
+
+const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 // Remove floating islands: 3D components (blocks sharing a face or an edge, so relief steps where a
 // column starts one block above its neighbor stay joined); keep the biggest and any part at least

@@ -1,9 +1,9 @@
 // Subject cutout in the browser: SlimSAM (Xenova/slimsam-77-uniform, Apache-2.0) via transformers.js.
-// The prompt is automatic (centre point, near-depth blob, its box; best mask wins on SAM's own score,
+// The prompt is automatic (centre point or a point in the near-depth blob; best mask wins on SAM's own score,
 // depth contrast and how little it touches the frame) or a click on the photo.
 // The image embedding is kept per photo so a click only runs the small decoder.
-// The model is freed after a minute idle (phones); a later click reloads it from the browser cache.
-import { resample } from './core.js';
+// The model is freed after a minute idle (phones); a later tap reloads it (from the browser cache) and reuses the embedding.
+import { resample, components2d } from './core.js';
 
 const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
 const ID = 'Xenova/slimsam-77-uniform';
@@ -43,7 +43,7 @@ function later() {
   clearTimeout(idle);
   idle = setTimeout(release, IDLE_MS);
 }
-// Free the model's memory now (embeddings stay, so a later click only reloads the decoder weights).
+// Free the model's memory now (the photo's embedding stays, so a later tap skips the encoder run).
 export async function release() {
   clearTimeout(idle);
   const p = modelP;
@@ -70,8 +70,8 @@ async function embed(url) {
 }
 
 // Run the decoder for one prompt. pts: [[nx, ny, label]] in 0..1 of the photo (label 1 = subject,
-// 0 = not subject); box: [nx0, ny0, nx1, ny1] or null. Returns 3 candidate masks.
-async function decode(pts, box) {
+// 0 = not subject). Returns 3 candidate masks. (This ONNX export has no box input.)
+async function decode(pts) {
   const model = await ensure();
   const { emb, rw, rh } = cur, T = lib.Tensor;
   const inp = { ...emb };
@@ -79,7 +79,6 @@ async function decode(pts, box) {
     inp.input_points = new T('float32', Float32Array.from(pts.flatMap(([x, y]) => [x * rw, y * rh])), [1, 1, pts.length, 2]);
     inp.input_labels = new T('int64', BigInt64Array.from(pts.map(p => BigInt(p[2]))), [1, 1, pts.length]);
   }
-  if (box) inp.input_boxes = new T('float32', Float32Array.from([box[0] * rw, box[1] * rh, box[2] * rw, box[3] * rh]), [1, 1, 4]);
   const out = await model(inp);
   // low-res logits cover the 1024 padded square at 256; keep the part that is photo
   const L = out.pred_masks.data, S = out.pred_masks.dims.at(-1), sc = S / Math.max(rw, rh);
@@ -132,50 +131,36 @@ function depthGrid(d, mw, mh) {
 }
 
 // The near blob: pixels nearer than the depth midpoint; the part closest to the centre and biggest.
+// Returns a point inside it (0..1), or null.
 function nearBlob(g, mw, mh) {
-  const on = new Uint8Array(mw * mh), lab = new Int32Array(mw * mh).fill(-1), blobs = [];
-  for (let p = 0; p < mw * mh; p++) on[p] = g[p] > 0.55;
-  for (let p0 = 0; p0 < mw * mh; p0++) {
-    if (!on[p0] || lab[p0] >= 0) continue;
-    const st = [p0], b = { n: 0, sx: 0, sy: 0, x0: mw, y0: mh, x1: 0, y1: 0, px: [] };
-    lab[p0] = blobs.length;
-    while (st.length) {
-      const p = st.pop(), x = p % mw, y = (p / mw) | 0;
-      b.n++; b.sx += x; b.sy += y; b.px.push(p);
-      b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y);
-      for (const q of [x > 0 ? p - 1 : -1, x < mw - 1 ? p + 1 : -1, p - mw, p + mw]) if (q >= 0 && q < mw * mh && on[q] && lab[q] < 0) { lab[q] = blobs.length; st.push(q); }
-    }
-    blobs.push(b);
-  }
-  let best = null, bs = -1;
-  for (const b of blobs) {
-    const cx = b.sx / b.n / mw - 0.5, cy = b.sy / b.n / mh - 0.5;
-    const s = b.n * (1 - Math.hypot(cx, cy));
-    if (s > bs) { bs = s; best = b; }
-  }
-  if (!best || best.n < mw * mh * 0.02) return null;
-  // positive point: the blob pixel nearest its centroid (inside the blob even for C shapes)
-  const cx = best.sx / best.n, cy = best.sy / best.n;
-  let pp = best.px[0], pd = Infinity;
-  for (const p of best.px) { const d = (p % mw - cx) ** 2 + (((p / mw) | 0) - cy) ** 2; if (d < pd) { pd = d; pp = p; } }
-  return { pt: [(pp % mw + 0.5) / mw, (((pp / mw) | 0) + 0.5) / mh], box: [best.x0 / mw, best.y0 / mh, (best.x1 + 1) / mw, (best.y1 + 1) / mh] };
+  const { label, sizes } = components2d(g.map(v => v > 0.55 ? 1 : 0), mw, mh);
+  const sx = new Float64Array(sizes.length), sy = new Float64Array(sizes.length);
+  for (let p = 0; p < mw * mh; p++) if (label[p] >= 0) { sx[label[p]] += p % mw; sy[label[p]] += (p / mw) | 0; }
+  let best = -1, bs = -1;
+  sizes.forEach((n, i) => { const s = n * (1 - Math.hypot(sx[i] / n / mw - 0.5, sy[i] / n / mh - 0.5)); if (s > bs) { bs = s; best = i; } });
+  if (best < 0 || sizes[best] < mw * mh * 0.02) return null;
+  // the blob pixel nearest its centroid (inside the blob even for C shapes)
+  const cx = sx[best] / sizes[best], cy = sy[best] / sizes[best];
+  let pp = -1, pd = Infinity;
+  for (let p = 0; p < mw * mh; p++) if (label[p] === best) { const d = (p % mw - cx) ** 2 + (((p / mw) | 0) - cy) ** 2; if (d < pd) { pd = d; pp = p; } }
+  return [(pp % mw + 0.5) / mw, (((pp / mw) | 0) + 0.5) / mh];
 }
 
 const CORNERS = [[0.02, 0.02, 0], [0.98, 0.02, 0], [0.02, 0.98, 0], [0.98, 0.98, 0]];
 
 // Find the main subject automatically. depth: { data, w, h } from depth.js or null.
 // Returns { mask, found, cov, score, all } where mask is from toMask() and found says whether
-// it looks like a real subject (5–85% of the frame and a decent score).
+// it looks like a real subject (5–85% of the frame, a decent score, nearer than its surroundings).
 export async function auto(url, depth) {
   await embed(url);
-  let g = null, cands = (await decode([[0.5, 0.5, 1], ...CORNERS], null)).map(c => ({ ...c, from: 'centre' }));
+  let g = null, cands = (await decode([[0.5, 0.5, 1], ...CORNERS])).map(c => ({ ...c, from: 'centre' }));
   if (depth) {
     const { mw, mh } = cands[0];
     g = depthGrid(depth, mw, mh);
     const blob = nearBlob(g, mw, mh);
     if (blob) {
-      cands.push(...(await decode([[...blob.pt, 1], ...CORNERS], null)).map(c => ({ ...c, from: 'near' })));
-      cands.push(...(await decode([[...blob.pt, 1]], blob.box)).map(c => ({ ...c, from: 'box' }))); // the model needs a point with a box
+      cands.push(...(await decode([[...blob, 1], ...CORNERS])).map(c => ({ ...c, from: 'near' })));
+      cands.push(...(await decode([[...blob, 1]])).map(c => ({ ...c, from: 'near1' }))); // same point, no corner negatives
     }
   }
   cands = cands.map(c => judge(c, g)).filter(c => c.cov >= 0.05 && c.cov <= 0.85).sort((a, b) => b.score - a.score);
@@ -183,16 +168,18 @@ export async function auto(url, depth) {
   const best = cands[0];
   const all = cands.map(c => ({ from: c.from, iou: +c.iou.toFixed(3), cov: +c.cov.toFixed(3), contrast: +c.contrast.toFixed(3), touch: +c.touch.toFixed(2), ground: +c.ground.toFixed(2), score: +c.score.toFixed(3) }));
   if (!best) return { found: false, all };
-  return { found: best.score > 0.55, cov: best.cov, score: best.score, mask: toMask(best), all };
+  // a real subject also stands out in depth; flat scenes (mosaic, street, plaza) keep the whole scene
+  return { found: best.score > 0.55 && best.contrast >= 0.1, cov: best.cov, score: best.score, mask: toMask(best), all };
 }
 // Pick the subject at a click (nx, ny in 0..1 of the photo).
 export async function pick(url, nx, ny, depth) {
   await embed(url);
-  const cands = (await decode([[nx, ny, 1]], null)).map(c => judge(c, depth ? depthGrid(depth, c.mw, c.mh) : null));
+  const raw = await decode([[nx, ny, 1]]), g = depth ? depthGrid(depth, raw[0].mw, raw[0].mh) : null;
+  const cands = raw.map(c => judge(c, g));
   later();
   const ok = cands.filter(c => c.cov >= 0.01);
   const best = (ok.length ? ok : cands).sort((a, b) => (b.iou + 0.5 * b.contrast) - (a.iou + 0.5 * a.contrast))[0];
-  return { found: true, cov: best.cov, mask: toMask(best) };
+  return { mask: toMask(best) };
 }
 
 // Soft alpha mask on a canvas (sigmoid of the logits) + its bounding box in 0..1 of the photo.
