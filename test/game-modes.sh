@@ -45,6 +45,7 @@ generate-structures=false
 online-mode=false
 server-port=$PORT
 spawn-protection=0
+difficulty=peaceful
 view-distance=4
 simulation-distance=4
 max-players=2
