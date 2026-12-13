@@ -2,7 +2,7 @@
 // Heavy work lives in pipeline.worker.js (blocks + voxels + mesh), view3d.js and depth.js.
 import { BLOCKS, stacks, PALETTE_SIG } from './core.js';
 import { mountInGame } from './ingame.js'; // w5a: no-mod game exports + install steps
-import { materials } from './shapes.js'; // w9-halfblocks: slab/stair counts
+import { materials, OCC } from './shapes.js'; // w9-halfblocks: slab/stair counts, half-block shapes seen from above
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
 import * as gallery from './gallery.js'; // W6: prebaked examples
@@ -28,17 +28,30 @@ function drawMats() {
   $('mats').innerHTML = rows.map(([id, n, rgb]) => `<li><i style="background:rgb(${rgb})"></i><span>${esc(nice(id))}<small>${n >= 1728 ? (n / 1728).toFixed(1) + ' shulker boxes' : ''}</small></span><b>${n.toLocaleString()}<small>${stacks(n)}</small></b></li>`).join('');
   $('stats').textContent = `${m.sx} × ${m.sy} × ${m.sz} · ${m.total.toLocaleString()} blocks · ${rows.length} kinds`;
 }
+function stripes(g, x, y, w, color) { // diagonal hatch over one quarter cell
+  g.save(); g.beginPath(); g.rect(x, y, w, w); g.clip();
+  g.strokeStyle = color; g.lineWidth = Math.max(1, w / 5); g.beginPath();
+  for (let k = -w; k < w; k += w / 2) { g.moveTo(x + k, y + w); g.lineTo(x + k + w, y); }
+  g.stroke(); g.restore();
+}
 function drawLayer() {
   const m = S.m, y = Math.min(S.layer, m.sy) - 1;
   const cv = $('layer'), cell = Math.max(3, Math.floor(640 / Math.max(m.sx, m.sz)));
   cv.width = m.sx * cell; cv.height = m.sz * cell;
   const g = cv.getContext('2d');
-  const here = new Map();
+  const here = new Map(), h = cell / 2;
   for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
-    const b = m.grid[(y * m.sz + z) * m.sx + x];
+    const i = (y * m.sz + z) * m.sx + x, b = m.grid[i], s = m.shape ? m.shape[i] : 0;
     if (b < 0) continue;
     here.set(b, (here.get(b) || 0) + 1);
-    g.fillStyle = `rgb(${BLOCKS[b].rgb})`; g.fillRect(x * cell, z * cell, cell, cell);
+    g.fillStyle = `rgb(${BLOCKS[b].rgb})`;
+    if (!s) g.fillRect(x * cell, z * cell, cell, cell);
+    else for (let q = 0; q < 4; q++) { // a half block, seen from above: each quarter is full height, bottom half only or top half only
+      const lo = OCC[s] >> q & 1, hi = OCC[s] >> (4 + q) & 1, qx = x * cell + (q & 1) * h, qz = z * cell + (q >> 1) * h;
+      if (!lo && !hi) continue;
+      g.fillStyle = `rgb(${BLOCKS[b].rgb})`; g.fillRect(qx, qz, h, h);
+      if (lo !== hi) stripes(g, qx, qz, h, lo ? '#ffffffb0' : '#000000a0');
+    }
     if (cell >= 6) { g.strokeStyle = '#0003'; g.strokeRect(x * cell + 0.5, z * cell + 0.5, cell - 1, cell - 1); }
   }
   $('lv').textContent = `${y + 1} of ${m.sy}`;
@@ -62,7 +75,7 @@ function pixels(W, H) {
 const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION (MODULES.md)
 let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0, sentDepth = false;
 function rebuild() {
-  if (!S.img || live.on) return; // live mirror owns the view while on (live.js)
+  if (!S.img || live.on || S.song) return; // the live mirror (live.js) or song mode owns the view while on
   if (stopped) return status(STOPPED);
   if (inFlight) { dirty = true; return; }
   dirty = false;
@@ -86,7 +99,7 @@ worker.onmessage = ({ data: r }) => {
   inFlight = 0;
   if (r.pal && r.pal !== PALETTE_SIG) { stopped = true; status(STOPPED); return; } // the worker holds another deploy's block list
   if (r.error) { console.error(r.error); if (r.id >= validFrom) status('Could not build this one. Try another photo or a smaller width.'); }
-  else if (r.id >= validFrom && !live.on) { // a reply in flight when live started is dropped
+  else if (r.id >= validFrom && !live.on && !S.song) { // a reply in flight when live or song mode started is dropped
     const t0 = performance.now();
     const wasTop = !S.m || S.layer >= S.m.sy;
     S.m = r.model;
@@ -109,8 +122,13 @@ const labels = () => {
   $('wv').textContent = $('w').value;
   $('dv').textContent = subjectOn() && $('statue').checked ? '×' + (+$('d').value / 20).toFixed(2).replace(/0$/, '') : $('d').value + ' blocks'; // w3-likeness
   $('cv').textContent = $('c').value + '%'; $('tv').textContent = $('t').value + '%';
+  const w = $('w').value;
+  for (const r of document.querySelectorAll('[name=size]')) r.checked = r.value === w;
+  $('sizeHint').textContent = `${w} blocks wide, so about ${w} m in the game (1 block = 1 m).${w <= 32 ? ' Quick to build by hand.' : w >= 128 ? ' Huge: best placed with the command.' : ''}`;
 };
 for (const id of ['w', 'd', 'c', 't']) $(id).addEventListener('input', () => { labels(); rebuild(); });
+// size presets: each sets the width slider (Fine-tune shows the exact value)
+for (const r of document.querySelectorAll('[name=size]')) r.addEventListener('change', () => { $('w').value = r.value; labels(); rebuild(); });
 // w9-halfblocks: slabs and stairs on edges, on by default
 $('solid').closest('label').insertAdjacentHTML('afterend', '<label class="check"><input type="checkbox" id="smooth" checked> Smooth edges (slabs &amp; stairs)</label>');
 for (const id of ['pal', 'solid', 'smooth']) $(id).addEventListener('change', rebuild);
@@ -171,7 +189,9 @@ async function useImage(src) {
   S.title = null; // w11-museum: own photo, the museum sign gets a default title
   share.setReady(false);
   validFrom = jobs + 1; // results for the old photo are dropped
-  $('thumb').src = src; strip.select(null);
+  $('thumb').src = src; S.exampleId = null; strip.select(null); $('shareWhat') && ($('shareWhat').value = '');
+  setTop('photo');
+  if (S.exampleMode) { S.exampleMode = false; setMode('statue'); } // an example's mode is not the visitor's choice
   status('Flat preview ready. Adding depth…');
   rebuild();
   runDepth();
@@ -192,14 +212,6 @@ const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
 addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
 addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
 addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) useFile(f); });
-$('sample').addEventListener('click', async () => {
-  status('Fetching the sample photo…');
-  try {
-    const r = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/cats.jpg');
-    if (!r.ok) throw new Error(r.status);
-    await useImage(URL.createObjectURL(await r.blob()));
-  } catch { status('Could not fetch the sample photo. Try your own.'); }
-});
 
 // ---------- export (ingame.js owns the buttons and install steps) ----------
 mountInGame({ slot: $('slot-export'), getModel: () => S.m });
@@ -230,8 +242,10 @@ mountMuseum({
     return c.toDataURL('image/webp', 0.8);
   },
 });
-// ---------- w13-redstone hook: "Song -> note blocks" panel (all logic lives in song-ui.js), loaded after the photo flow ----------
-import('./song-ui.js').then(M => { window.blockshotSong = M.mountSong({ slot: $('slot-song') }); }); // test handle
+// ---------- w13-redstone hook: "Song -> note blocks" (all logic lives in song-ui.js), loaded after the photo flow ----------
+// Song mode shares the main 3D view; its downloads live in the export sheet and its build guide below.
+const songReady = import('./song-ui.js').then(M => (window.blockshotSong = M.mountSong({ // test handle
+  slot: $('slot-song'), view, stats: $('stats'), sheet: $('sheetSong'), below: $('songBelow') })));
 // ---------- share (share.js owns #slot-share) ----------
 const share = mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) }); // setReady: off until the build has depth
 
@@ -349,6 +363,7 @@ if (probe) window.__bs = { view, S }; // proof probe hook
 // Statue and Relief are the w3 builds (#statue is set from here); Mural, Ground and Map art are flat.
 // Map art also shows exactly what the in-game map will show and downloads a datapack that snaps to the map grid.
 S.mode = 'statue';
+const LABELS = { statue: '🗿 Statue', relief: '🖼 Wall relief', mural: '▦ Mural', ground: '⬚ Floor', map: '🗺 Map art' }; // names on the picker
 document.head.insertAdjacentHTML('beforeend', `<style>
 .modes{display:flex;flex-wrap:wrap;gap:6px}.modes label{flex:1 1 auto}
 .modes input{position:absolute;opacity:0;pointer-events:none}
@@ -360,10 +375,10 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 #mapHow{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--mute)}</style>`);
 $('slot-controls').insertAdjacentHTML('afterbegin', `
 <div id="modeBox">
-  <b style="font-size:14px">Build as</b>
-  <div class="modes" role="radiogroup" aria-label="Build as">
+  <span class="box-h" id="modeH">Build it as</span>
+  <div class="modes" role="radiogroup" aria-labelledby="modeH">
     ${Object.entries(MODES).map(([v, t]) =>
-      `<label><input type="radio" name="bmode" value="${v}"${v === 'statue' ? ' checked' : ''}><span>${t}</span></label>`).join('')}
+      `<label><input type="radio" name="bmode" value="${v}"${v === 'statue' ? ' checked' : ''}><span>${LABELS[v] || t}</span></label>`).join('')}
   </div>
   <small id="modeHint" style="color:var(--mute)"></small>
   <div id="mapBox" hidden>
@@ -379,7 +394,7 @@ $('slot-controls').insertAdjacentHTML('afterbegin', `
   </div>
 </div>`);
 const HINTS = {
-  statue: 'Cut-out subject, free-standing and rounded.', relief: 'The photo pops out of a wall, by depth.',
+  statue: 'The subject on its own, free-standing and rounded.', relief: 'The photo pops out of a wall, by depth.',
   mural: 'Flat upright picture, 1 block thick.', ground: 'Flat picture on the ground, 1 block thick. See it from above.',
   map: 'Made for in-game maps: hold a map over it and the map shows your photo.',
 };
@@ -390,13 +405,16 @@ function syncModes() {
   $('statue').checked = m === 'statue';
   $('modeHint').textContent = m === 'statue' && !statueOk ? 'Statue needs a cut-out subject, so this is a relief for now.' : HINTS[m];
   $('w').closest('label').hidden = m === 'map';
+  $('sizeBox').hidden = m === 'map'; // map art is always 128 per map
+  $('dlMap').hidden = m !== 'map'; // map art: the grid-snapping datapack leads the export sheet
   $('d').closest('label').hidden = isFlat(m);
   $('c').closest('label').hidden = subjectOn() || m === 'map';
   $('solid').closest('label').hidden = isFlat(m);
   $('smooth').closest('label').hidden = isFlat(m); // w9-halfblocks: flat builds stay full blocks
   $('mapBox').hidden = m !== 'map';
 }
-for (const r of document.querySelectorAll('[name=bmode]')) r.addEventListener('change', () => { S.mode = r.value; syncModes(); labels(); rebuild(); });
+function setMode(v) { S.mode = v; document.querySelector(`[name=bmode][value=${v}]`).checked = true; syncModes(); labels(); }
+for (const r of document.querySelectorAll('[name=bmode]')) r.addEventListener('change', () => { S.exampleMode = false; setMode(r.value); rebuild(); });
 for (const r of document.querySelectorAll('[name=mapStyle]')) r.addEventListener('change', rebuild);
 $('mapTiles').addEventListener('change', rebuild);
 // the whole photo, centre-cropped to the map's shape (a map has no empty pixels)
@@ -434,6 +452,49 @@ syncModes();
 
 labels();
 
+// ---------- w5c: top switch (photo / song), export sheet, action bar ----------
+// Song mode shows the note-block machine in the main view: photo builds wait (rebuild() returns, replies are
+// dropped), the layer cut is lifted, and the photo-only actions (share) are hidden; leaving rebuilds the photo.
+async function setTop(v) {
+  const song = v === 'song';
+  document.querySelector(`[name=topMode][value=${v}]`).checked = true;
+  if (song === !!S.song) return;
+  strip.select(song ? 'song' : S.exampleId);
+  if (song && live.on) await liveApi.stop();
+  S.song = song;
+  $('photoPanel').hidden = $('photoBelow').hidden = song;
+  $('songPanel').hidden = $('songBelow').hidden = !song;
+  $('shareBtn').hidden = song; $('hearBtn').hidden = !song;
+  if (song) { S.photoStatus = $('status').textContent; status('Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.'); }
+  else if (S.photoStatus) status(S.photoStatus);
+  view.resetFraming();
+  const api = await songReady;
+  if (S.song !== song) return; // switched again meanwhile
+  if (song) { view.setLayer(Infinity); api.activate(); }
+  else { api.deactivate(); view.setLayer(S.layer); rebuild(); }
+}
+for (const r of document.querySelectorAll('[name=topMode]')) r.addEventListener('change', () => setTop(r.value));
+const sheet = $('sheet');
+function openSheet(show) {
+  sheet.dataset.show = show;
+  $('sheetH').textContent = show === 'share' ? 'Share your build' : 'Get it into Minecraft';
+  if (!sheet.open) sheet.showModal();
+  sheet.querySelector('.sheet-body').scrollTop = 0;
+}
+$('getIt').addEventListener('click', () => openSheet(S.song ? 'song' : 'game'));
+$('shareBtn').addEventListener('click', () => {
+  openSheet('share');
+  const go = $('shareGo');
+  if (!go.disabled && sheet.querySelector('#shareOut').style.display === 'none') go.click(); // one tap: the clip starts at once
+});
+$('sheetX').addEventListener('click', () => sheet.close());
+$('hearBtn').addEventListener('click', () => $($('songStop').disabled ? 'songPlay' : 'songStop').click());
+songReady.then(() => new MutationObserver(() => { $('hearBtn').textContent = $('songStop').disabled ? '▶ Hear it' : '■ Stop'; })
+  .observe($('songStop'), { attributes: true, attributeFilter: ['disabled'] }));
+sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); }); // a tap on the backdrop closes it
+$('guideRow').addEventListener('click', e => { if (e.target.closest('#dlGuide')) sheet.close(); }, true); // the guide opens its own full-page view
+$('sheetGame').prepend($('dlMap'), $('mapHow')); // map art: the grid-snapping datapack leads the sheet
+
 // ---------- W6: gallery boot + depth-model load policy ----------
 // First paint shows a prebaked example (photo + stored model depth, no model download).
 // The model then loads lazily: idle preload after the first build is drawn on desktop;
@@ -452,17 +513,24 @@ function firstBuild() {
 async function showExample(item) {
   const mine = ++S.busy, pick = ++picked; // also cancels a running own-photo depth job or photo load
   if (live.on) await liveApi.stop();
-  strip.select(item.id);
+  S.exampleId = item.id; strip.select(item.id); setTop('photo');
   try {
-    const { img, url, depth } = await gallery.load(item);
+    const { img, url, depth, mask } = await gallery.load(item);
     if (mine !== S.busy || pick !== picked) return;
     const s = item.settings;
-    $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid; labels();
+    $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid;
     if (S.url && S.url.startsWith('blob:')) URL.revokeObjectURL(S.url);
-    S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; S.noDepth = false; S.cut = null; showCut(); view.resetFraming(); share.setReady(false); // the own photo's cutout is gone
+    S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; S.noDepth = false; S.cut = null; view.resetFraming(); share.setReady(false); // the own photo's cutout is gone
+    if (mask) { // a baked cutout: the example opens as a statue at once (no cutout model)
+      const cut = cutout.cutImage(img, mask), ver = ++cutVer;
+      S.cut = { mask, on: true, img: cut.canvas, depth: cutout.cropDepth(S.depth, cut.box, S.depth.ver + '/' + ver), ver };
+    }
+    setMode(item.mode || (mask ? 'statue' : 'relief')); S.exampleMode = true;
+    showCut();
     S.title = item.title; // w11-museum: sign title
+    if ($('shareWhat')) $('shareWhat').value = item.what || '';
     validFrom = jobs + 1;
-    $('thumb').src = url;
+    $('thumb').removeAttribute('src');
     status(`Example: ${item.title}. Drag to spin it, or try your own photo.`); prog(0);
     rebuild();
   } catch (e) {
@@ -470,7 +538,8 @@ async function showExample(item) {
     if (mine === S.busy && !S.img) useImage(starter());
   }
 }
-const strip = gallery.mount($('view'), { onPick: showExample, onOwn: () => $('file').click() });
+const strip = gallery.mount($('view'), { onPick: showExample, onOwn: () => $('file').click(),
+  onSong: () => { strip.select('song'); setTop('song'); } });
 // Opening the photo picker is a strong hint: start the model download then (not on Save-Data).
 $('file').addEventListener('click', () => { if (!net.saveData) depthModel.ensure().catch(() => {}); });
 showExample(gallery.ITEMS[0]);
