@@ -31,7 +31,7 @@ export function loadImage(url) {
   });
 }
 // Grey PNG -> { data: Float32Array 0..255 (bigger = nearer), w, h }, the same shape depth.js returns.
-async function decodeDepth(url) {
+export async function decodeDepth(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });

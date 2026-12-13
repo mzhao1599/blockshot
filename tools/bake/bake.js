@@ -2,7 +2,7 @@
 // keep it at the model's output size (8-bit already, so lossless), and POST it to serve.py, which writes the PNG.
 // Then checks fidelity: the block grid built from the saved PNG vs from the live model output.
 import * as depthModel from '../../depth.js';
-import { ITEMS, loadImage } from '../../gallery.js';
+import { ITEMS, loadImage, decodeDepth } from '../../gallery.js';
 import { matchBlocks, voxelize, normalizeDepth, resample } from '../../core.js';
 
 const log = s => { document.getElementById('log').textContent += s + '\n'; };
@@ -24,14 +24,6 @@ function grid(img, depth, s) { // same steps as pipeline.worker.js, cheap palett
   const blocks = matchBlocks(rgba, keep, W, H, 'cheap', s.t / 100);
   return voxelize({ blocks, depth: nd, alpha, w: W, h: H, maxDepth: s.d, cutoff: s.c / 100, solid: s.solid }).grid;
 }
-async function decodePng(url) {
-  const bmp = await createImageBitmap(await (await fetch(url, { cache: 'no-store' })).blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
-  g.drawImage(bmp, 0, 0);
-  const px = g.getImageData(0, 0, bmp.width, bmp.height).data, data = new Float32Array(bmp.width * bmp.height);
-  for (let p = 0; p < data.length; p++) data[p] = px[p * 4];
-  return { data, w: bmp.width, h: bmp.height };
-}
 
 const results = [];
 window.bake = (async () => {
@@ -51,7 +43,7 @@ window.bake = (async () => {
     for (let p = 0; p < w * h; p++) bytes[p] = Math.max(0, Math.min(255, Math.round(d.data[p])));
     const r = await fetch(`/bake/depth?id=${it.id}&w=${w}&h=${h}`, { method: 'POST', body: bytes });
     if (!r.ok) throw new Error(`save ${it.id}: ${r.status}`);
-    const png = await decodePng(`../../gallery/${it.id}-depth.png`);
+    const png = await decodeDepth(`../../gallery/${it.id}-depth.png`);
     let same = png.w === w && png.h === h;
     for (let p = 0; same && p < w * h; p++) if (png.data[p] !== bytes[p]) same = false;
     const a = grid(img, d, it.settings), b = grid(img, png, it.settings);
