@@ -8,7 +8,7 @@ got = {}
 for x in r.xrange():
     for y in r.yrange():
         for z in r.zrange():
-            b = r[x, y, z].id
+            b = r[x, y, z].to_block_state_identifier()
             if b != 'minecraft:air': got[(x, y, z)] = b
 print('litematic size', r.width, r.height, r.length, 'blocks', len(got), 'match', got == want)
 f = nbtlib.load(d + '/t.schem'); root = f if 'Width' in f else f['Schematic']
