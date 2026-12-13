@@ -75,4 +75,37 @@ for (const [key, [m, opts]] of Object.entries(cases)) {
   mut?.forEach((b, k) => { b.bedrock = unmut[k]; });
   summary[key] = [m.sx, m.sy, m.sz, m.total, datapackInfo(m, opts).command];
 }
+// w11-museum: four builds (odd width, even width, wider than 64, and one that starts a second row) on pedestals
+// with signs, written as one museum.json in the same hall-frame form as the cases above (x right, z = front last)
+{
+  const M = await import('../export-museum.js');
+  const items = [[model(7, 5, 5, 0.5, any), 'Café "Bob"'], [model(10, 8, 3, 0.5, any), 'Tall Tower of Doom 42'],
+    [model(97, 30, 5, 0.3, any), 'Wide'], [model(90, 6, 4, 0.4, any), '']].map(([model, title]) => ({ model, title }));
+  const L = M.layoutMuseum(items.map(it => it.model)), vox = [], signs = [];
+  const hall = (p, x, y, z, pz) => [p.x + x, p.y + y, L.hd - 1 - p.front - (pz - 1 - z)];
+  L.place.forEach(({ lip, pedestal, build }, i) => {
+    for (const p of [pedestal, build]) {
+      const m = p.m;
+      for (let y = 0; y < m.sy; y++) for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
+        const b = m.grid[(y * m.sz + z) * m.sx + x];
+        if (b >= 0) { const B = BLOCKS[b]; vox.push([...hall(p, x, y, z, m.sz), javaName(B), bedrockName(B), B.states?.java ?? {}, B.states?.bedrock ?? {}]); }
+      }
+    }
+    vox.push([...hall(lip, 0, 0, 0, 1), 'minecraft:polished_andesite', 'minecraft:polished_andesite', {}, {}]);
+    vox.push([...hall(lip, 0, 1, 0, 1), 'minecraft:oak_sign', 'minecraft:standing_sign', { rotation: '0' }, { ground_sign_direction: 0 }]);
+    signs.push([...hall(lip, 0, 1, 0, 1), items[i].title || `Build ${i + 1}`, M.signLines(items[i].title || `Build ${i + 1}`)]);
+  });
+  writeFileSync(`${out}/museum.datapack.zip`, await M.exportMuseumDatapack(items));
+  writeFileSync(`${out}/museum.mcpack`, await M.exportMuseumMcpack(items));
+  writeFileSync(`${out}/museum.json`, JSON.stringify({ size: [L.hx, L.hy, L.hd], slug: M.museumSlug(items), clearAir: false, vox, signs,
+    builds: items.map(({ title, model: m }) => {
+      const v = [];
+      for (let y = 0; y < m.sy; y++) for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
+        const b = m.grid[(y * m.sz + z) * m.sx + x];
+        if (b >= 0) v.push([x, y, z, javaName(BLOCKS[b]), bedrockName(BLOCKS[b])]);
+      }
+      return { title, size: [m.sx, m.sy, m.sz], vox: v };
+    }) }));
+  summary.museum = [L.hx, L.hy, L.hd, vox.length, M.museumDatapackInfo(items).command];
+}
 console.log(JSON.stringify(summary));
