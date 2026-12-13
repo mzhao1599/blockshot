@@ -100,7 +100,7 @@ export function createView(el) {
   // Renders on its own hidden canvas, so the live view only freezes (no resize flash).
   // Calls onFrame(canvas, i, n) after each render (await-able; read the canvas before the
   // first await); without it returns ImageBitmaps.
-  let cap3d = null;
+  let cap3d = null, capturing = false, pending = null;
   async function capture({ width = 720, height = 720, fps = 30, seconds = 6, path = 'swing', background, onFrame } = {}) {
     if (!m) return [];
     const n = Math.round(fps * seconds), out = [];
@@ -108,7 +108,7 @@ export function createView(el) {
     const r3 = cap3d, cam = new THREE.PerspectiveCamera(camera.fov, width / height, 0.1, 5000);
     const sky = scene.background;
     if (background) scene.background = new THREE.Color(background);
-    paused = true;
+    paused = capturing = true; // setModel/setLayer from the page wait until the capture ends
     try {
       r3.setPixelRatio(1); r3.setSize(width, height, false);
       // same framing rule as frame(), but for this aspect
@@ -121,11 +121,12 @@ export function createView(el) {
         let a, lay, z = 1;
         if (typeof path === 'function') {
           const p = path(k, i, n); a = p.angle; lay = p.layer; z = p.zoom || 1;
-          setLayer(lay <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, lay))));
+          lay = lay <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, lay)));
         } else {
           a = path === 'reveal' ? a0 - 0.6 + 1.2 * k : a0 + 0.6 * Math.sin(k * Math.PI * 2);
-          if (path === 'reveal') setLayer(Math.max(1, Math.ceil(m.sy * Math.min(1, k * 1.25))));
+          lay = path === 'reveal' ? Math.max(1, Math.ceil(m.sy * Math.min(1, k * 1.25))) : layer;
         }
+        if (lay !== layer) setLayer(lay); // rebuild the cap only when the layer changes
         cam.position.set(t.x + r / z * Math.sin(a), t.y + lift / z, t.z + r / z * Math.cos(a));
         cam.lookAt(t);
         r3.render(scene, cam);
@@ -133,6 +134,8 @@ export function createView(el) {
         else out.push(await createImageBitmap(r3.domElement));
       }
     } finally {
+      capturing = false;
+      if (pending) { const p = pending; pending = null; setModel(...p); } // a model that landed meanwhile
       setLayer(want); // the user's layer, even if the slider moved meanwhile
       if (background) scene.background = sky;
       paused = false;
@@ -141,8 +144,9 @@ export function createView(el) {
   }
 
   return {
-    renderer, setModel, frame, capture,
-    setLayer(n) { want = n; setLayer(n); },
+    renderer, frame, capture,
+    setModel(...a) { if (capturing) pending = a; else setModel(...a); },
+    setLayer(n) { want = n; if (!capturing) setLayer(n); },
     resetFraming() { framedFor = ''; },
     stream: fps => renderer.domElement.captureStream(fps), // live canvas stream (MediaRecorder input)
     onFrame(f) { hooks.add(f); return () => hooks.delete(f); },

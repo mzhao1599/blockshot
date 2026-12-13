@@ -115,20 +115,22 @@ async function mp4(view, cfg, painter, onProgress) {
     wake = r;
     if ('ondequeue' in enc) enc.addEventListener('dequeue', r, { once: true }); else yieldTask().then(r);
   });
-  enc.configure(cfg);
-  await view.capture({ width: cfg.width, height: cfg.height, fps: FPS, seconds: SECONDS, background: SKY, path: (k, i) => shot(i),
-    onFrame: async (gl, i, n) => {
-      painter.paint(gl, i);
-      const f = new VideoFrame(painter.canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
-      enc.encode(f, { keyFrame: i % FPS === 0 }); f.close();
-      while (enc.encodeQueueSize > 4 && !err) await drained();
-      if (err) throw err;
-      onProgress((i + 1) / n);
-      await yieldTask();
-    } });
-  await enc.flush();
-  if (err) throw err;
-  enc.close(); muxer.finalize();
+  try {
+    enc.configure(cfg);
+    await view.capture({ width: cfg.width, height: cfg.height, fps: FPS, seconds: SECONDS, background: SKY, path: (k, i) => shot(i),
+      onFrame: async (gl, i, n) => {
+        painter.paint(gl, i);
+        const f = new VideoFrame(painter.canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+        enc.encode(f, { keyFrame: i % FPS === 0 }); f.close();
+        while (enc.encodeQueueSize > 4 && !err) await drained();
+        if (err) throw err;
+        onProgress((i + 1) / n);
+        await yieldTask();
+      } });
+    await enc.flush();
+    if (err) throw err;
+  } finally { if (enc.state !== 'closed') enc.close(); } // also on failure, before the 720 retry
+  muxer.finalize();
   return new Blob([muxer.target.buffer], { type: 'video/mp4' });
 }
 
@@ -137,19 +139,22 @@ async function recorded(view, W, H, painter, onProgress) {
   const type = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
     .find(t => MediaRecorder.isTypeSupported(t));
   const stream = painter.canvas.captureStream(0), track = stream.getVideoTracks()[0];
+  // requestFrame lives on the track (Chrome, Safari) or the stream (older Firefox)
+  const push = track.requestFrame ? () => track.requestFrame() : stream.requestFrame ? () => stream.requestFrame() : () => {};
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: W >= 1080 ? 8e6 : 4e6 }), parts = [];
   rec.ondataavailable = e => e.data.size && parts.push(e.data);
   const done = new Promise(r => { rec.onstop = r; });
   rec.start();
   const t0 = performance.now();
-  await view.capture({ width: W, height: H, fps: FPS, seconds: SECONDS, background: SKY, path: (k, i) => shot(i),
-    onFrame: async (gl, i, n) => {
-      painter.paint(gl, i); track.requestFrame?.();
-      onProgress((i + 1) / n);
-      const wait = t0 + (i + 1) * 1000 / FPS - performance.now();
-      if (wait > 0) await new Promise(r => setTimeout(r, wait));
-    } });
-  rec.stop(); await done; track.stop();
+  try {
+    await view.capture({ width: W, height: H, fps: FPS, seconds: SECONDS, background: SKY, path: (k, i) => shot(i),
+      onFrame: async (gl, i, n) => {
+        painter.paint(gl, i); push();
+        onProgress((i + 1) / n);
+        const wait = t0 + (i + 1) * 1000 / FPS - performance.now();
+        if (wait > 0) await new Promise(r => setTimeout(r, wait));
+      } });
+  } finally { rec.stop(); await done; track.stop(); }
   return new Blob(parts, { type: rec.mimeType || type });
 }
 
@@ -240,7 +245,9 @@ export function mountShare(slot, { view, get }) {
     const t0 = performance.now();
     try {
       await Promise.all(['700 80px "Pixelify Sans"', '600 40px Inter'].map(f => document.fonts.load(f)));
+      const c0 = performance.now();
       const clip = await makeClip(view, img, m, title, f => { fill.style.width = (f * 92).toFixed(1) + '%'; msg(`Making your clip… ${Math.round(f * 100)}%`); });
+      performance.measure('blockshot:clip', { start: c0, detail: { type: clip.type, bytes: clip.size } });
       msg('Making your cards…');
       const wideCard = await card(view, img, m, title, 1200, 630);
       fill.style.width = '96%';
