@@ -157,7 +157,7 @@ function build(kinds, w, info) {
     const c = pathCell(i, w), K = kinds[i];
     if (K.k === 'start') {
       put(c.x, 1, c.d, blockOf(PLAIN)); put(c.x, 2, c.d, BUTTON);
-      put(c.x, 1, c.d - 1, SIGN); // in front of the start block, text toward the player
+      put(c.x, 1, c.d - 1, SIGN); put(c.x, 0, c.d - 1, blockOf(FLOOR)); // sign in front of the start block on its own block, text toward the player
     } else if (K.k === 'rep') {
       put(c.x, 0, c.d, blockOf(FLOOR)); put(c.x, 1, c.d, repeater(step(c, pathCell(i - 1, w)), K.delay));
     } else if (K.k === 'plain') {

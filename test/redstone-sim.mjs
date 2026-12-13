@@ -15,6 +15,7 @@ export function simulate(m, { pressAt = 0, pressFor = 30, ticks } = {}) {
   const B = p => p < 0 || m.grid[p] < 0 ? null : m.blocks[m.grid[p]].java;
   const id = p => B(p)?.name.replace('minecraft:', '') ?? 'air';
   const xyz = p => [p % sx, Math.floor(p / sx / sz), Math.floor(p / sx) % sz];
+  const conductorId = i => i !== 'air' && !NOT_CONDUCTOR.has(i);
   const reps = [], notes = [], errors = [];
   let button = -1;
   for (let p = 0; p < m.grid.length; p++) {
@@ -27,12 +28,13 @@ export function simulate(m, { pressAt = 0, pressFor = 30, ticks } = {}) {
     }
     if (b.name === 'minecraft:note_block') notes.push({ p, x, y, z, inst: b.props.instrument, note: +b.props.note, on: false, plays: [], silent: id(key(x, y + 1, z)) !== 'air', under: id(key(x, y - 1, z)) });
     if (b.name === 'minecraft:oak_button') button = p;
+    if (/sign|button/.test(b.name) && !conductorId(id(key(x, y - 1, z)))) errors.push(`${b.name} at ${x},${y},${z} has nothing solid under it (it would pop off)`);
   }
   if (button < 0) errors.push('no button');
   const isRep = new Map(reps.map(r => [r.p, r]));
   // locking: a repeater pointing into another repeater's side
   for (const r of reps) { const t = isRep.get(r.front); if (t && t.back !== r.p) errors.push(`repeater ${xyz(r.p)} points into the side of ${xyz(t.p)} (locks it)`); }
-  const conductor = p => { const i = id(p); return i !== 'air' && !NOT_CONDUCTOR.has(i); };
+  const conductor = p => conductorId(id(p));
   const [bx, by, bz] = xyz(button), attached = key(bx, by - 1, bz);
   const end = ticks ?? (2 * 4 * reps.length + pressFor + 40);
   for (let t = 0; t <= end; t++) {

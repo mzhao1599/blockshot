@@ -160,7 +160,7 @@ system.afterEvents.scriptEventReceive.subscribe(e => {
 
 def press(c, sub=''):
     x, y, z = c['button']
-    return f'summon minecraft:arrow {x}.5 {y + 1}.2 {z}.5 {{Motion:[0.0,-0.4,0.0]}}' if JAVA else f'summon arrow {x}.5 {y + 1}.5 {z}.5'
+    return f'summon minecraft:arrow {x + 0.5} {y + 1.2} {z + 0.5} {{Motion:[0.0,-0.4,0.0]}}' if JAVA else f'summon arrow {x + 0.5} {y + 1.5} {z + 0.5}'
 
 if JAVA:
     out += areas + ['#WAIT 10'] + place + ['#WAIT 5'] + check + ['scoreboard players get ok bs']
