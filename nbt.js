@@ -1,5 +1,6 @@
-// Minimal big-endian NBT writer + .litematic (Litematica) and .schem (Sponge v2) exporters.
+// Minimal NBT writer (big-endian for Java, little-endian for Bedrock) + .litematic (Litematica) and .schem (Sponge v2) exporters.
 import { BLOCKS } from './core.js';
+import { javaName, javaProps } from './export-common.js';
 
 const T = { byte: 1, short: 2, int: 3, long: 4, bytes: 7, str: 8, list: 9, comp: 10, ints: 11, longs: 12 };
 export const n = {
@@ -10,17 +11,17 @@ export const n = {
 };
 
 class W {
-  constructor() { this.buf = new Uint8Array(1 << 16); this.dv = new DataView(this.buf.buffer); this.p = 0; }
+  constructor(le = false) { this.le = le; this.buf = new Uint8Array(1 << 16); this.dv = new DataView(this.buf.buffer); this.p = 0; }
   need(k) {
     if (this.p + k <= this.buf.length) return;
     let len = this.buf.length * 2; while (len < this.p + k) len *= 2;
     const b = new Uint8Array(len); b.set(this.buf); this.buf = b; this.dv = new DataView(b.buffer);
   }
   u8(v) { this.need(1); this.dv.setInt8(this.p, v); this.p += 1; }
-  i16(v) { this.need(2); this.dv.setInt16(this.p, v); this.p += 2; }
-  u16(v) { this.need(2); this.dv.setUint16(this.p, v); this.p += 2; }
-  i32(v) { this.need(4); this.dv.setInt32(this.p, v); this.p += 4; }
-  i64(v) { this.need(8); this.dv.setBigInt64(this.p, BigInt.asIntN(64, v)); this.p += 8; }
+  i16(v) { this.need(2); this.dv.setInt16(this.p, v, this.le); this.p += 2; }
+  u16(v) { this.need(2); this.dv.setUint16(this.p, v, this.le); this.p += 2; }
+  i32(v) { this.need(4); this.dv.setInt32(this.p, v, this.le); this.p += 4; }
+  i64(v) { this.need(8); this.dv.setBigInt64(this.p, BigInt.asIntN(64, v), this.le); this.p += 8; }
   raw(a) { this.need(a.length); this.buf.set(a, this.p); this.p += a.length; }
   str(s) { const b = new TextEncoder().encode(s); this.u16(b.length); this.raw(b); }
 }
@@ -36,7 +37,16 @@ function payload(w, tag) {
     case 'bytes': w.i32(v.length); return w.raw(new Uint8Array(v.buffer, v.byteOffset, v.length));
     case 'ints': w.i32(v.length); for (const x of v) w.i32(x); return;
     case 'longs': w.i32(v.length); for (const x of v) w.i64(x); return;
-    case 'list': w.u8(v.length ? T[tag.of] : (T[tag.of] ?? 0)); w.i32(v.length); for (const x of v) payload(w, { t: tag.of, ...x, t2: 0 }); return;
+    case 'list':
+      // v: array of {v} items, an Int32Array (int lists, fast path), or {count, items: iterable of {v}} (streamed)
+      w.u8(T[tag.of]);
+      if (tag.of === 'int' && ArrayBuffer.isView(v)) {
+        w.i32(v.length); w.need(v.length * 4);
+        for (let i = 0; i < v.length; i++) { w.dv.setInt32(w.p, v[i], w.le); w.p += 4; }
+        return;
+      }
+      if (!Array.isArray(v)) { w.i32(v.count); let k = 0; for (const x of v.items) { payload(w, { t: tag.of, ...x }); k++; } if (k !== v.count) throw new Error('list count'); return; }
+      w.i32(v.length); for (const x of v) payload(w, { t: tag.of, ...x }); return;
     case 'comp':
       for (const [k, x] of Object.entries(v)) { w.u8(T[x.t]); w.str(k); payload(w, x); }
       return w.u8(0);
@@ -44,8 +54,8 @@ function payload(w, tag) {
   throw new Error('bad tag ' + t);
 }
 
-export function encode(rootName, root) {
-  const w = new W();
+export function encode(rootName, root, littleEndian = false) {
+  const w = new W(littleEndian);
   w.u8(T.comp); w.str(rootName); payload(w, root);
   return w.buf.slice(0, w.p);
 }
@@ -55,7 +65,8 @@ export async function gzip(bytes) {
   return new Uint8Array(await new Response(s).arrayBuffer());
 }
 
-const DATA_VERSION = 3700; // Java 1.20.4; newer game versions upgrade it on load
+// Java 1.20.1. Newer games upgrade older data on load; older games reject newer data.
+export const DATA_VERSION = 3465;
 
 function usedPalette(m) {
   const ids = [...m.counts.keys()].sort((a, b) => a - b);
@@ -99,7 +110,11 @@ export function litematic(m, name = 'Blockshot build') {
       Main: n.comp({
         Position: xyz(0, 0, 0), Size: xyz(m.sx, m.sy, m.sz),
         BlockStatePalette: n.list('comp', [{ v: { Name: n.str('minecraft:air') } },
-          ...ids.map(b => ({ v: { Name: n.str(BLOCKS[b].name) } }))]),
+          ...ids.map(b => {
+            const v = { Name: n.str(javaName(BLOCKS[b])) }, p = Object.entries(javaProps(BLOCKS[b]));
+            if (p.length) v.Properties = n.comp(Object.fromEntries(p.map(([k, x]) => [k, n.str(x)])));
+            return { v };
+          })]),
         BlockStates: n.longs([...packed]),
         TileEntities: n.list('comp', []), Entities: n.list('comp', []),
         PendingBlockTicks: n.list('comp', []), PendingFluidTicks: n.list('comp', []),
@@ -113,7 +128,10 @@ export function litematic(m, name = 'Blockshot build') {
 export function schem(m) {
   const { ids, map } = usedPalette(m);
   const pal = { 'minecraft:air': n.int(0) };
-  ids.forEach(b => { pal[BLOCKS[b].name] = n.int(map.get(b)); });
+  ids.forEach(b => {
+    const p = Object.entries(javaProps(BLOCKS[b])).map(([k, x]) => `${k}=${x}`).join(',');
+    pal[javaName(BLOCKS[b]) + (p ? `[${p}]` : '')] = n.int(map.get(b));
+  });
   const vol = m.sx * m.sy * m.sz;
   const data = [];
   for (let i = 0; i < vol; i++) {
