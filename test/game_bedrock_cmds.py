@@ -15,7 +15,7 @@ FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0
 CW_W = [3, 0, 2, 1]  # weirdo_direction of north, east, south, west (clockwise)
 SPOTS = ['console', 'n', 's', 'e', 'w', 'mcs']  # mcs: the standalone .mcstructure, /structure load, faces south
 PREFILL = {'small', 'states'}  # box full of stone first: empty cells (structure void) must leave it alone
-MCS = {'small', 'states', 'air'}  # fit in a structure block (64 x 384 x 64)
+MCS = {'small', 'states', 'air', 'mural', 'ground'}  # fit in a structure block (64 x 384 x 64)
 LINES_PER_FILE = 4000
 d, pack, cases = sys.argv[1], sys.argv[2], sys.argv[3:]
 

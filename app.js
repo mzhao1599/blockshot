@@ -13,7 +13,7 @@ import { mountMuseum } from './museum.js'; // w11-museum
 import { MODES, isFlat } from './modes.js'; // w10-modes
 import { mapDatapack, mapInfo, mapPixels, TILE } from './mapart.js'; // w10-modes
 import { saveFile } from './save.js'; // w17: one download helper
-import { lock } from './lock.js'; // w17: export buttons wait for a rebuild for a new game pick
+import { lock } from './lock.js'; // w17 + w15-bedrock-modes
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -413,7 +413,7 @@ $('slot-controls').insertAdjacentHTML('afterbegin', `
 const HINTS = {
   statue: 'The subject on its own, free-standing and rounded.', relief: 'The photo pops out of a wall, by depth.',
   mural: 'Flat upright picture, 1 block thick.', ground: 'Flat picture on the ground, 1 block thick. See it from above.',
-  map: 'Made for in-game maps: hold a map over it and the map shows your photo.',
+  map: 'Made for in-game maps: hold a map over it and the map shows your photo. Java Edition only.', // w15-bedrock-modes
 };
 const mapTiles = () => $('mapTiles').value.split('x').map(Number);
 function syncModes() {
@@ -430,6 +430,7 @@ function syncModes() {
   $('smooth').closest('label').hidden = isFlat(m); // w9-halfblocks: flat builds stay full blocks
   $('mapBox').hidden = m !== 'map';
   syncExport(); // w17: the smoother-edges offer is for statue and relief only
+  for (const b of document.querySelectorAll('button[data-f=bedrock], button[data-f=mcstructure]')) lock(b, 'w15-java-map', m === 'map'); // w15-bedrock-modes: Bedrock maps draw other colors and nothing snaps to the map grid
 }
 function setMode(v) { S.mode = v; document.querySelector(`[name=bmode][value=${v}]`).checked = true; syncModes(); labels(); }
 for (const r of document.querySelectorAll('[name=bmode]')) r.addEventListener('change', () => { S.exampleMode = false; setMode(r.value); rebuild(); });

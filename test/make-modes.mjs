@@ -50,12 +50,18 @@ for (const mode of ['mural', 'ground']) {
   for (let p = 0; p < 40; p++) keep[p * 7 % (w * h)] = 0; // some holes (a cut background)
   const { model: m } = buildMode(mode, { rgba, keep, w, h, opts: { palette: 'cheap', dither: 0.6 } });
   const opts = { name: mode };
+  // w15: negative control for the game tests (BS_MUTATE=1): the ground .mcpack has the picture's left and right
+  // edge columns swapped (a left-right flip of the edges; a whole mirror makes thousands of failures, too slow to list)
+  const swapEdges = () => { const r = rgba.slice(), k = keep.slice();
+    for (let y = 0; y < h; y++) for (const [a, b] of [[0, w - 1], [w - 1, 0]]) { r.set(rgba.subarray((y * w + a) * 4, (y * w + a) * 4 + 4), (y * w + b) * 4); k[y * w + b] = keep[y * w + a]; }
+    return buildMode(mode, { rgba: r, keep: k, w, h, opts: { palette: 'cheap', dither: 0.6 } }).model; };
+  const mm = process.env.BS_MUTATE && mode === 'ground' ? swapEdges() : m;
   writeFileSync(`${out}/${mode}.datapack.zip`, await exportDatapack(m, opts));
-  writeFileSync(`${out}/${mode}.mcpack`, await exportMcpack(m, opts));
+  writeFileSync(`${out}/${mode}.mcpack`, await exportMcpack(mm, opts));
   writeFileSync(`${out}/${mode}.mcstructure`, await exportMcstructure(m, opts));
   writeFileSync(`${out}/${mode}.litematic`, await litematic(m));
   writeFileSync(`${out}/${mode}.schem`, await schem(m));
-  writeFileSync(`${out}/${mode}.json`, JSON.stringify({ size: [m.sx, m.sy, m.sz], slug: buildSlug(m, opts.name), clearAir: false, vox: vox(m) }));
+  writeFileSync(`${out}/${mode}.json`, JSON.stringify({ size: [m.sx, m.sy, m.sz], slug: buildSlug(mm, opts.name), clearAir: false, vox: vox(m) }));
   summary[mode] = [m.sx, m.sy, m.sz, m.total, datapackInfo(m, opts).command];
 }
 // map art: flat 1x1, staircase 1x1, staircase 2x2
