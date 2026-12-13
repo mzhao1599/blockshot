@@ -13,7 +13,8 @@ import { facingModel, mcstructureBytes, BEDROCK_TILE, BEDROCK_BLOCK_VERSION } fr
 export const MUSEUM_MAX_ITEMS = 12;
 export const MUSEUM_MAX_BLOCKS = 1_000_000;
 // Whole museum must stay near the player: /place and /structure load skip chunks that aren't loaded.
-// 200 wide (±100) x 150 deep stays inside 10 chunks of the player (a server's default view distance). GUESS for Bedrock.
+// 200 wide (±100) x 150 deep: GUESS, about a default Java view distance (10 chunks); the far row can reach the edge
+// chunk, and Bedrock's default simulation distance (4 chunks) is far smaller. Not tested with a real player.
 export const HALL_MAX_W = 200, HALL_MAX_D = 150;
 export const GAP_X = 3, AISLE = 4; // between pedestals in a row; between rows
 const STONE = 'polished_andesite';
