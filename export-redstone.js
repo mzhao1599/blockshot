@@ -6,12 +6,12 @@
 import { n, encode, gzip, DATA_VERSION, packLitematica } from './nbt.js';
 import { zip } from './zip.js';
 import { FACINGS, worldOf, tiles, dispatcher } from './export-common.js';
-import { BEDROCK_BLOCK_VERSION } from './export-bedrock.js';
+import { BEDROCK_BLOCK_VERSION, BEDROCK_TILE } from './export-bedrock.js';
+import { JAVA_TILE } from './export-java.js';
 import { signLines } from './export-museum.js';
 
-const ROT = { n: 'none', s: '180', e: 'clockwise_90', w: 'counterclockwise_90' }; // same as export-java.js
-const PACK_MIN = 15, PACK_MAX = 129;                                             // same as export-java.js
-const JAVA_TILE = [48, 48, 48], BEDROCK_TILE = [64, 256, 64];
+const ROT = { n: 'none', s: '180', e: 'clockwise_90', w: 'counterclockwise_90' }; // copy: export-java.js keeps it private
+const PACK_MIN = 15, PACK_MAX = 129;                                             // copy: export-java.js keeps it private
 
 // Slug from the song title + a hash of the machine, so two machines never overwrite each other in one world.
 export function machineSlug(m) {

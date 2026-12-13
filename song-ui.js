@@ -95,16 +95,16 @@ export function mountSong({ slot }) {
     msg('Reading the audio…'); prog(0.02);
     const ac = new AudioContext();
     let audio;
-    try { audio = await ac.decodeAudioData(buf.buffer.slice(0)); } catch { throw new Error('this browser cannot decode that audio file'); } finally { ac.close(); }
+    try { audio = await ac.decodeAudioData(buf.buffer); } catch { throw new Error('this browser cannot decode that audio file'); } finally { ac.close(); }
     const len = Math.min(audio.duration, MAX_SECONDS), off = new OfflineAudioContext(1, Math.ceil(len * 22050), 22050);
     const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start();
     const mono = (await off.startRendering()).getChannelData(0);
     msg('Loading the note-finding model (Basic Pitch, about 1 MB, plus TensorFlow.js)…'); prog(0.08);
     const BPm = await import(/* webpackIgnore: true */ `${BP}/+esm`);
-    const bp = new BPm.BasicPitch(`${BP}/model/model.json`);
+    const bp = S.bp ??= new BPm.BasicPitch(`${BP}/model/model.json`); // the model loads once per page
     const frames = [], onsets = [], contours = [];
     msg(`Listening for notes in ${len.toFixed(0)} s of audio…`);
-    await bp.evaluateModel(mono, (f, o, c) => { frames.push(...f); onsets.push(...o); contours.push(...c); }, p => prog(0.1 + 0.85 * p));
+    await bp.evaluateModel(mono, (f, o, c) => { for (const r of f) frames.push(r); for (const r of o) onsets.push(r); for (const r of c) contours.push(r); }, p => prog(0.1 + 0.85 * p));
     const ev = BPm.noteFramesToTime(BPm.addPitchBendsToNoteEvents(contours, BPm.outputToNotesPoly(frames, onsets, 0.5, 0.3, 5)));
     prog(1);
     if (!ev.length) throw new Error('no notes found in the audio');
@@ -143,10 +143,11 @@ export function mountSong({ slot }) {
       g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(peak, at + a); g.gain.exponentialRampToValueAtTime(0.0001, at + a + d); return at + a + d;
     };
     g.connect(out);
-    const osc = (type, freq, end, gain = 1) => { const o = ac.createOscillator(), k = ac.createGain(); o.type = type; o.frequency.setValueAtTime(freq, at); k.gain.value = gain; o.connect(k).connect(g); o.start(at); o.stop(end + 0.05); return o; };
-    const noise = (end, hp) => { const b = ac.createBuffer(1, ac.sampleRate * 0.3, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      const s = ac.createBufferSource(), h = ac.createBiquadFilter(); s.buffer = b; h.type = 'highpass'; h.frequency.value = hp; s.connect(h).connect(g); s.start(at); s.stop(end + 0.05); };
-    const lp = (o, hz) => { o.disconnect(); const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = hz; const k = ac.createGain(); k.gain.value = 1; o.connect(fl).connect(g); };
+    const osc = (type, freq, end, gain = 1) => { const o = ac.createOscillator(), k = ac.createGain(); o.type = type; o.frequency.setValueAtTime(freq, at); k.gain.value = gain; o.connect(k).connect(g); o.start(at); o.stop(end + 0.05); S.playing.push(o); return o; };
+    const noise = (end, hp) => { // one shared 0.3 s noise buffer per audio context
+      if (!S.noise) { S.noise = ac.createBuffer(1, ac.sampleRate * 0.3, ac.sampleRate); const d = S.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      const s = ac.createBufferSource(), h = ac.createBiquadFilter(); s.buffer = S.noise; S.playing.push(s); h.type = 'highpass'; h.frequency.value = hp; s.connect(h).connect(g); s.start(at); s.stop(end + 0.05); };
+    const lp = (o, hz) => { o.disconnect(); const fl = ac.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = hz; o.connect(fl).connect(g); };
     let end;
     switch (inst) {
       case 'bass': end = env(0.005, 0.6, 0.35); osc('sine', f, end); osc('triangle', f, end, 0.4); break;
@@ -172,12 +173,11 @@ export function mountSong({ slot }) {
     const ac = S.ctx ??= new AudioContext(), out = ac.createGain(), t0 = ac.currentTime + 0.15;
     out.gain.value = 0.7; out.connect(ac.destination);
     for (const n of S.m.notes) voice(ac, out, n.inst, INSTRUMENTS[n.inst].base + n.note, t0 + (n.tick - 1) * TICK);
-    S.playing = [out];
-    S.playEnd = t0 + S.m.ticks * TICK;
+    S.out = out;
     $('songStop').disabled = false;
     window.blockshotSongPreview = { notes: S.m.notes.length, seconds: S.m.ticks * TICK, startedAt: t0, state: ac.state };
   }
-  function stop() { for (const o of S.playing) o.disconnect(); S.playing = []; $('songStop').disabled = true; }
+  function stop() { for (const o of S.playing) try { o.stop(); } catch {} S.out?.disconnect(); S.playing = []; $('songStop').disabled = true; }
   $('songPlay').addEventListener('click', async () => { await (S.ctx ??= new AudioContext()).resume(); play(); });
   $('songStop').addEventListener('click', stop);
 

@@ -215,7 +215,6 @@ export function machineMesh(m) {
       [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]]];
     F.forEach((f, k) => { for (const [x, y, z] of f) { pos.push(x - ox, y, z - oz); col.push(...rgb.map(c => lin(c * SH[k]))); } uv.push(0, 0, 1, 0, 1, 1, 0, 1); });
   };
-  const DIR = DIRS;
   for (let y = 0; y < m.sy; y++) {
     for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
       const b = m.grid[(y * m.sz + z) * m.sx + x];
@@ -223,7 +222,7 @@ export function machineMesh(m) {
       const B = m.blocks[b];
       if (B.kind === 'repeater') {
         box(x, y, z, x + 1, y + 2 / 16, z + 1, [160, 160, 160]);
-        const [fx, fz] = DIR[OPP[B.from]]; // two torches along the output direction; the back one moves with the delay
+        const [fx, fz] = DIRS[OPP[B.from]]; // two torches along the output direction; the back one moves with the delay
         for (const t of [0.25, -0.3 + 0.12 * (B.delay - 1)]) {
           const tx = x + 0.5 + fx * t, tz = z + 0.5 + fz * t;
           box(tx - 1 / 16, y + 2 / 16, tz - 1 / 16, tx + 1 / 16, y + 7 / 16, tz + 1 / 16, [190, 30, 20]);

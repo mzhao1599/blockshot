@@ -171,7 +171,7 @@ export function arrange(notes, { maxSeconds = MAX_SECONDS, maxChord = MAX_CHORD 
   notes = notes.filter(n => n.vel > 0 && n.pitch >= 0 && n.pitch < 128);
   if (!notes.length) throw new Error('No notes found in this song.');
   const t0 = Math.min(...notes.map(n => n.t));
-  const { g, err } = fitGrid(notes.filter(n => n.ch !== 9).map(n => n.t).concat(notes.filter(n => n.ch === 9).map(n => n.t)));
+  const { g, err } = fitGrid(notes.map(n => n.t));
   // each track (+channel, program) keeps its instrument family and moves by whole octaves as one, so its tune keeps
   // its shape: the shift that puts the most of its notes in the instrument's range (a glockenspiel part goes up)
   const shift = new Map();
