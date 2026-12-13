@@ -32,7 +32,8 @@ json.dump({'format_version': 2,
            'modules': [{'type': 'data', 'uuid': '6b1f2a52-9d8e-4b4f-8f0e-3c1d6a7b0002', 'version': [1, 0, 0]}]},
           open(f'{pack}/manifest.json', 'w'), indent=2)
 
-out = ['scoreboard objectives add bs dummy', 'gamerule maxcommandchainlength 1000000', 'gamerule domobspawning false']
+out = ['scoreboard objectives add bs dummy', 'gamerule maxcommandchainlength 1000000', 'gamerule domobspawning false',
+       'gamerule randomtickspeed 0']  # else grass spreads onto the palette row's dirt within a minute (real game behavior)
 for ci, case in enumerate(cases):
     exp = json.load(open(f'{d}/{case}.json')); sx, sy, sz = exp['size']; slug = exp['slug']
     area, prep, place, check = [], [], [], []
