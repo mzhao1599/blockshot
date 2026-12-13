@@ -54,9 +54,15 @@ for ci, case in enumerate(cases):
     if case in MCS:
         os.makedirs(f'{pack}/structures/bscheck', exist_ok=True)
         shutil.copyfile(f'{d}/{case}.mcstructure', f'{pack}/structures/bscheck/{case}.mcstructure')
+    # w11-museum: the museum loads its own area, so each spot starts with only its own chunk loaded (far from spawn),
+    # spots are placed one at a time, and the whole area is loaded for checking only after placing
+    museum, late = 'signs' in exp, []
+    if museum:
+        out += ['scoreboard objectives add bs_museum dummy', f'scoreboard players set {slug}_placed bs_museum 0', f'scoreboard players set {slug}_failed bs_museum 0']
+        print(f'MUSEUM {slug} 5', file=sys.stderr)
     for si, spot in enumerate(SPOTS):
         if spot == 'mcs' and case not in MCS: continue
-        X, Z = si * 300, ci * 300
+        X, Z = si * 300, ci * 300 + (5000 if museum else 0)
         fc = 'n' if spot == 'console' else spot
         (fx, fz), (rx, rz), yaw = FACE.get(fc, FACE['s'])
         want = {}
@@ -69,7 +75,8 @@ for ci, case in enumerate(cases):
             if spot == 'mcs': want[(X + x, Y + y, Z + z)] = bn + states(bp); continue  # lower corner, no turn
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = bn + states(bp)
         xs = [p[0] for p in want] + [X]; zs = [p[2] for p in want] + [Z]
-        area.append(f'tickingarea add {min(xs) - 2} {Y} {min(zs) - 2} {max(xs) + 2} {Y} {max(zs) + 2} bs{si}')
+        (late if museum else area).append(f'tickingarea add {min(xs) - 2} {Y} {min(zs) - 2} {max(xs) + 2} {Y} {max(zs) + 2} bs{si}')
+        if museum: area.append(f'tickingarea add {X} {Y} {Z} {X} {Y} {Z} bso{si}')
         if exp['clearAir'] or case in PREFILL:  # box full of stone first: written air clears it, void leaves it
             if spot == 'mcs': corners = [(X, Z), (X + sx - 1, Z + sz - 1)]
             else: corners = [(X + fx * (GAP + a) + rx * (b - sx // 2), Z + fz * (GAP + a) + rz * (b - sx // 2)) for a in (0, sz - 1) for b in (0, sx - 1)]
@@ -88,6 +95,7 @@ for ci, case in enumerate(cases):
             place.append(f'execute as @e[type=armor_stand,name=bs_{spot}] run tp @s {X} {Y} {Z} {yaw} 0')
             place.append(f'execute as @e[type=armor_stand,name=bs_{spot}] at @s run function blockshot/{slug}')
             place.append(f'kill @e[type=armor_stand,name=bs_{spot}]')
+        if museum: place.append('#WAIT 20')
         lines = []
         for (x, y, z), name in want.items():
             lines.append(f'execute if block {x} {y} {z} {name} run scoreboard players add "ok:{case}:{spot}" bs 1')
@@ -106,7 +114,8 @@ for ci, case in enumerate(cases):
             # test against a block that is surely wrong, so the log names what really sits there ("is Andesite")
             check += [f'testforblock {x} {y} {z} minecraft:barrier' for (x, y, z) in want]
         print(f'EXPECT {case} {spot} {len(want)}', file=sys.stderr)
+    if museum: place += [f'tickingarea remove {a.split()[-1]}' for a in area] + late + ['#WAIT 10']
     out += [f'# case {case}'] + area + ['#WAIT 10'] + prep + ['#WAIT 3'] + place + ['#WAIT 5'] + check
-    out += [f'tickingarea remove {a.split()[-1]}' for a in area] + ['kill @e[type=armor_stand]']
+    out += [f'tickingarea remove {a.split()[-1]}' for a in (late if museum else area)] + ['kill @e[type=armor_stand]']
 out += ['scoreboard players list *', 'scoreboard players list', 'scoreboard players set BSDONE bs 1']
 print('\n'.join(out))

@@ -97,4 +97,10 @@ for b in bad[:5]: print('  SIGNFAIL', b, file=sys.stderr)
 print('ok' if not bad else 'bad')
 PYEOF
 )
-if [ "${OK:-0}" = "$EXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ] && [ "$SIGNS" = ok ]; then echo "GAME PASS"; else exit 1; fi
+# w11-museum: the museum's own report: every placement finished (placed = runs) and none failed
+MUS=ok
+while read -r _ slug n; do
+  echo "museum $slug: $(grep -o "${slug}_placed has [0-9]*\|${slug}_failed has [0-9]*" "$W/log.txt" | tr '\n' ' ')(want placed $n, failed 0)"
+  grep -q "${slug}_placed has $n \[bs_museum\]" "$W/log.txt" && grep -q "${slug}_failed has 0 \[bs_museum\]" "$W/log.txt" || MUS=bad
+done < <(grep '^MUSEUM' "$W/expect.txt" || true)
+if [ "${OK:-0}" = "$EXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ] && [ "$SIGNS" = ok ] && [ "$MUS" = ok ]; then echo "GAME PASS"; else exit 1; fi

@@ -85,7 +85,22 @@ t('pack.mcmeta formats match the single-build datapack', () => {
 t('mcpack: fresh uuids, 4 facings x (pedestal + build + sign) per build', () => {
   const f = unzip(mp), man = JSON.parse(f['manifest.json']), slug = M.museumSlug(one);
   assert.notEqual(man.header.uuid, man.modules[0].uuid);
-  for (const fc of 'nsew') assert.equal(f[`functions/blockshot/${slug}/${fc}.mcfunction`].toString().split('\n').filter(l => l.startsWith('structure load')).length, 6);
+  for (const fc of 'nsew') {
+    const main = f[`functions/blockshot/${slug}/${fc}.mcfunction`].toString(), place = f[`functions/blockshot/${slug}/${fc}_place.mcfunction`].toString();
+    assert.equal(place.split('\n').filter(l => l.startsWith('structure load')).length, 6);
+    assert.match(main, /^tickingarea add ~-?\d+ ~ ~-?\d+ ~-?\d+ ~ ~-?\d+ bs_/m); assert.match(main, /schedule on_area_loaded add tickingarea/);
+    assert.match(place, /tickingarea remove/); assert.match(place, /_placed bs_museum 1/);
+  }
   assert.notEqual(M.museumSlug(one), M.museumSlug([one[1], one[0]]));
+});
+t('java: forceload, wait until loaded, place with a success check, un-forceload, report', () => {
+  const f = unzip(dp), slug = M.museumSlug(one), r = k => f[`data/blockshot/function/${slug}/${k}.mcfunction`].toString();
+  for (const fc of 'nsew') {
+    assert.match(r(fc), /^forceload add ~-?\d+ ~-?\d+ ~-?\d+ ~-?\d+$/m); assert.match(r(fc), /summon minecraft:marker/);
+    assert.match(r(fc + '_try'), /execute unless loaded/);
+    const pl = r(fc + '_place').split('\n').filter(l => l.includes('place template'));
+    assert.equal(pl.length, 6); assert.ok(pl.every(l => l.startsWith('execute store success score #ok bs_museum run place template')));
+    assert.match(r(fc + '_end'), /forceload remove/); assert.match(r(fc + '_end'), /kill @s/);
+  }
 });
 console.log('ALL PASS');

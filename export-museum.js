@@ -6,15 +6,14 @@
 import { BLOCKS } from './core.js';
 import { n, encode, gzip, DATA_VERSION } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, dispatcher } from './export-common.js';
+import { FACINGS, GAP, worldOf, tiles, usedBlocks, buildSlug, dispatcher } from './export-common.js';
 import { structureNbt, JAVA_TILE } from './export-java.js';
 import { facingModel, mcstructureBytes, BEDROCK_TILE, BEDROCK_BLOCK_VERSION } from './export-bedrock.js';
 
 export const MUSEUM_MAX_ITEMS = 12;
 export const MUSEUM_MAX_BLOCKS = 1_000_000;
-// Whole museum must stay near the player: /place and /structure load skip chunks that aren't loaded.
-// 200 wide (±100) x 150 deep: GUESS, about a default Java view distance (10 chunks); the far row can reach the edge
-// chunk, and Bedrock's default simulation distance (4 chunks) is far smaller. Not tested with a real player.
+// Hall size limit. /place and /structure load skip chunks that aren't loaded, so the museum loads its own area first
+// (Java /forceload, Bedrock /tickingarea) and says if any piece still failed; the limit keeps that area small.
 export const HALL_MAX_W = 200, HALL_MAX_D = 150;
 export const GAP_X = 3, AISLE = 4; // between pedestals in a row; between rows
 const STONE = 'polished_andesite';
@@ -87,6 +86,18 @@ function shift(L, p, fc) {
   return [f[0] * p.front + r[0] * lat, p.y, f[1] * p.front + r[1] * lat];
 }
 const add = (a, b) => a.map((v, k) => v + b[k]);
+// The museum's area for a player facing fc, relative to their block: [x0, z0, x1, z1].
+function footprint(L, fc) {
+  const { f, r } = FACINGS[fc], xs = [], zs = [];
+  for (const x of [0, L.hx - 1]) for (const d of [0, L.hd - 1]) {
+    const fwd = GAP + d, lat = x - Math.floor(L.hx / 2);
+    xs.push(f[0] * fwd + r[0] * lat); zs.push(f[1] * fwd + r[1] * lat);
+  }
+  return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+}
+// Scores (objective bs_museum) that say how placing went: <slug>_placed counts finished runs, <slug>_failed the runs
+// where some piece did not land. Tests read them; the player gets a green or red chat line.
+const OBJ = 'bs_museum';
 
 export function museumSlug(items) {
   let h = 0x811c9dc5;
@@ -120,8 +131,10 @@ export function javaSignNbt(title) {
 export async function exportMuseumDatapack(items) {
   const L = layoutMuseum(items.map(it => it.model)), slug = museumSlug(items), files = [], fns = {};
   for (const fc of Object.keys(FACINGS)) fns[fc] = [];
-  const put = (id, m, p, k) => { // place lines for structure id (model m's tile k at its hall spot) for every facing
-    for (const fc of Object.keys(FACINGS)) fns[fc].push(`place template blockshot:${slug}/${id} ~${add(worldOf(m, fc, ...k), shift(L, p, fc)).join(' ~')} ${ROT[fc]}`);
+  const put = (id, m, p, k) => { // place lines for structure id (model m's tile k at its hall spot); a failed one tags the run
+    for (const fc of Object.keys(FACINGS)) fns[fc].push(
+      `execute store success score #ok ${OBJ} run place template blockshot:${slug}/${id} ~${add(worldOf(m, fc, ...k), shift(L, p, fc)).join(' ~')} ${ROT[fc]}`,
+      `execute unless score #ok ${OBJ} matches 1 run tag @s add bs_fail`);
   };
   const structs = [];
   for (const [i, { lip, pedestal, build }] of L.place.entries()) {
@@ -138,8 +151,27 @@ export async function exportMuseumDatapack(items) {
   const main = dispatcher({
     header: `# Blockshot museum: ${items.length} builds on pedestals in front of you. Run: /function blockshot:${slug}`,
     sel: (a, b) => `y_rotation=${a}..${b}`, call: fc => `blockshot:${slug}/${fc}`,
-    tell: `tellraw @s {"text":"Blockshot museum placed: ${items.length} builds (${size(L)}). Undo is not possible, so use a test world if unsure.","color":"green"}`,
+    tell: `tellraw @s {"text":"Building your Blockshot museum (${items.length} builds)...","color":"gray"}`,
   });
+  // Placing waits for the area: the player's function forceloads it and leaves a marker; a scheduled check (every 5
+  // ticks, up to 20 s) runs as that marker until every chunk is loaded, then places, un-forceloads and reports.
+  const call = (fc, step) => `blockshot:${slug}/${fc}${step}`, javaFns = {};
+  for (const fc of Object.keys(FACINGS)) {
+    const [x0, z0, x1, z1] = footprint(L, fc), area = `~${x0} ~${z0} ~${x1} ~${z1}`, tag = `bs_${slug}_${fc}`, probes = [];
+    for (let x = x0; ; x = Math.min(x + 16, x1)) { for (let z = z0; ; z = Math.min(z + 16, z1)) { probes.push(`execute unless loaded ~${x} ~ ~${z} run tag @s remove bs_ready`); if (z === z1) break; } if (x === x1) break; }
+    const end = `forceload remove ${area}\nscoreboard players add ${slug}_placed ${OBJ} 1\nexecute if entity @s[tag=bs_fail] run scoreboard players add ${slug}_failed ${OBJ} 1\n` +
+      `execute if entity @s[tag=bs_fail] run tellraw @a[distance=..300] {"text":"Part of the Blockshot museum could not be placed (that area did not load). Stand closer to where it goes and run it again.","color":"red"}\n` +
+      `execute unless entity @s[tag=bs_fail] run tellraw @a[distance=..300] {"text":"Blockshot museum placed: ${items.length} builds (${size(L)}). Undo is not possible, so use a test world if unsure.","color":"green"}\nkill @s\n`;
+    javaFns[fc] = `scoreboard objectives add ${OBJ} dummy\nforceload add ${area}\nsummon minecraft:marker ~ ~ ~ {Tags:["${tag}"]}\nschedule function ${call(fc, '_wait')} 1t\ntag @s add blockshot_placed\n`;
+    javaFns[fc + '_wait'] = `execute as @e[type=minecraft:marker,tag=${tag}] at @s run function ${call(fc, '_try')}\n`;
+    javaFns[fc + '_try'] = [`scoreboard players add @s ${OBJ} 1`, 'tag @s add bs_ready', ...probes,
+      `execute if entity @s[tag=bs_ready] run function ${call(fc, '_place')}`,
+      `execute if entity @s[tag=!bs_ready,scores={${OBJ}=..80}] run schedule function ${call(fc, '_wait')} 5t`,
+      `execute if entity @s[tag=!bs_ready,scores={${OBJ}=81..}] run tag @s add bs_fail`,
+      `execute if entity @s[tag=!bs_ready,scores={${OBJ}=81..}] run function ${call(fc, '_end')}`].join('\n') + '\n';
+    javaFns[fc + '_place'] = fns[fc].join('\n') + `\nfunction ${call(fc, '_end')}\n`;
+    javaFns[fc + '_end'] = end;
+  }
   const mcmeta = { pack: {
     description: `Blockshot museum (${items.length} builds) - run /function blockshot:${slug}`,
     pack_format: PACK_MIN, supported_formats: { min_inclusive: PACK_MIN, max_inclusive: PACK_MAX },
@@ -148,7 +180,7 @@ export async function exportMuseumDatapack(items) {
   files.push({ name: 'pack.mcmeta', data: JSON.stringify(mcmeta, null, 2) });
   for (const [fn, st] of [['functions', 'structures'], ['function', 'structure']]) { // pre-1.21, then 1.21+
     files.push({ name: `data/blockshot/${fn}/${slug}.mcfunction`, data: main });
-    for (const fc of Object.keys(FACINGS)) files.push({ name: `data/blockshot/${fn}/${slug}/${fc}.mcfunction`, data: fns[fc].join('\n') + '\ntag @s add blockshot_placed\n' });
+    for (const [k, text] of Object.entries(javaFns)) files.push({ name: `data/blockshot/${fn}/${slug}/${k}.mcfunction`, data: text });
     for (const [id, b] of structs) files.push({ name: `data/blockshot/${st}/${slug}/${id}.nbt`, data: b, store: true });
   }
   return zip(files);
@@ -193,7 +225,7 @@ export async function exportMuseumMcpack(items) {
   const main = dispatcher({
     header: `# Blockshot museum: ${items.length} builds on pedestals in front of you. Run: /function blockshot/${slug}`,
     sel: (a, b) => `rym=${a},ry=${b}`, call: fc => `blockshot/${slug}/${fc}`,
-    tell: `tellraw @s {"rawtext":[{"text":"§aBlockshot museum placed: ${items.length} builds (${size(L)})."}]}`,
+    tell: `tellraw @s {"rawtext":[{"text":"§7Building your Blockshot museum (${items.length} builds)..."}]}`,
   });
   const files = [{ name: 'manifest.json', data: JSON.stringify(manifest, null, 2) }, { name: `functions/blockshot/${slug}.mcfunction`, data: main }];
   const load = (id, data, at) => {
@@ -202,17 +234,50 @@ export async function exportMuseumMcpack(items) {
   };
   const used = L.place.map(({ pedestal, build }) => [usedBlocks(pedestal.m), usedBlocks(build.m)]);
   for (const fc of Object.keys(FACINGS)) {
-    const lines = [], quarter = fc === 'e' || fc === 'w';
+    const lines = [], checks = [], quarter = fc === 'e' || fc === 'w';
     for (const [i, { lip, pedestal, build }] of L.place.entries()) {
       await new Promise(r => setTimeout(r)); // let the page paint between builds (a phone can take seconds)
       for (const [j, [tag, p]] of [['p', pedestal], ['b', build]].entries()) {
         const fm = facingModel(p.m, fc), d = shift(L, p, fc);
-        tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) =>
-          lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used: used[i][j], quarter }), add(add(fm.min, t.o), d))));
+        tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
+          const at = add(add(fm.min, t.o), d);
+          lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used: used[i][j], quarter }), at));
+          // a pedestal tile is solid stone: its 4 corners prove that tile's area loaded (no execute store on Bedrock)
+          if (tag === 'p') for (const [cx, cz] of [[0, 0], [t.s[0] - 1, 0], [0, t.s[2] - 1], [t.s[0] - 1, t.s[2] - 1]])
+            checks.push(`execute unless block ~${at[0] + cx} ~${at[1]} ~${at[2] + cz} minecraft:${STONE} run tag @s add bs_fail`);
+        });
       }
-      lines.push(load(`${slug}_${fc}_s${i}`, bedrockSignBytes(titleOf(items[i], i), SIGN_DIR[fc]), add(worldOf({ sx: 1, sz: 1 }, fc, 0, 0, 0), shift(L, lip, fc))));
+      const at = add(worldOf({ sx: 1, sz: 1 }, fc, 0, 0, 0), shift(L, lip, fc));
+      lines.push(load(`${slug}_${fc}_s${i}`, bedrockSignBytes(titleOf(items[i], i), SIGN_DIR[fc]), at));
+      checks.push(`execute unless block ~${at[0]} ~${at[1] + 1} ~${at[2]} minecraft:standing_sign run tag @s add bs_fail`);
     }
-    files.push({ name: `functions/blockshot/${slug}/${fc}.mcfunction`, data: lines.join('\n') + '\ntag @s add blockshot_placed\n' });
+    // Load the area with ticking areas (each at most 100 chunks; a world allows 10), leave a named armor stand where
+    // the player stands, and place when every area has loaded (schedule on_area_loaded), as that stand.
+    const [x0, z0, x1, z1] = footprint(L, fc), name = `bs_${slug}_${fc}`, areas = [];
+    const wide = x1 - x0 >= z1 - z0, span = wide ? x1 - x0 + 1 : z1 - z0 + 1, other = Math.floor((wide ? z1 - z0 : x1 - x0) / 16) + 2;
+    const per = Math.max(1, Math.floor(100 / other) - 1) * 16, nb = Math.ceil(span / per);
+    for (let k = 0; k < nb; k++) {
+      const a = (wide ? x0 : z0) + k * per, b = Math.min(a + per - 1, wide ? x1 : z1);
+      areas.push(wide ? `~${a} ~ ~${z0} ~${b} ~ ~${z1} ${name}_${k}` : `~${x0} ~ ~${a} ~${x1} ~ ~${b} ${name}_${k}`);
+    }
+    const score = `${name}_n`, call = step => `blockshot/${slug}/${fc}${step}`;
+    files.push({ name: `functions/blockshot/${slug}/${fc}.mcfunction`, data: [
+      `scoreboard objectives add ${OBJ} dummy`, `scoreboard players set ${score} ${OBJ} 0`,
+      ...areas.map(a => `tickingarea add ${a}`),
+      `summon armor_stand ~ ~ ~ ~ ~ minecraft:entity_spawned ${name}`,
+      ...areas.map(a => `schedule on_area_loaded add tickingarea ${a.split(' ').pop()} ${call('_ready')}`),
+      'tag @s add blockshot_placed', ''].join('\n') });
+    files.push({ name: `functions/blockshot/${slug}/${fc}_ready.mcfunction`, data: [
+      `scoreboard players add ${score} ${OBJ} 1`,
+      `execute if score ${score} ${OBJ} matches ${nb}.. as @e[type=armor_stand,name=${name}] at @s run function ${call('_place')}`, ''].join('\n') });
+    files.push({ name: `functions/blockshot/${slug}/${fc}_place.mcfunction`, data: [
+      'tag @s remove bs_fail', ...lines, ...checks, ...areas.map(a => `tickingarea remove ${a.split(' ').pop()}`),
+      `scoreboard players add ${slug}_placed ${OBJ} 1`,
+      `execute if entity @s[tag=bs_fail] run scoreboard players add ${slug}_failed ${OBJ} 1`,
+      `execute if entity @s[tag=bs_fail] run tellraw @a[r=300] {"rawtext":[{"text":"§cPart of the Blockshot museum could not be placed (that area did not load). Stand closer to where it goes and run it again."}]}`,
+      `execute unless entity @s[tag=bs_fail] run tellraw @a[r=300] {"rawtext":[{"text":"§aBlockshot museum placed: ${items.length} builds (${size(L)})."}]}`,
+      `scoreboard players set ${score} ${OBJ} 0`,
+      'kill @s', 'kill @e[type=item,name="Armor Stand",r=2]', ''].join('\n') });
   }
   return zip(files);
 }
