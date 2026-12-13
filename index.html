@@ -121,9 +121,12 @@ function oops(err) {
 addEventListener('error', e => oops(e.error || e.message));
 addEventListener('unhandledrejection', e => oops(e.reason));
 const map = { imports: { three: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', 'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/' } };
-for (const m of MODULES) map.imports[`./${m}.js`] = `./${m}.js?v=${VERSION}`;
+// w5b-infra: tools/release.mjs sets RELEASE = true in dist/index.html. A release keeps every file under r/<VERSION>/,
+// so relative imports (the worker's too) stay inside one deploy by path and need no ?v. Dev (false): ?v import map.
+const RELEASE = false;
+if (!RELEASE) for (const m of MODULES) map.imports[`./${m}.js`] = `./${m}.js?v=${VERSION}`;
 document.head.append(Object.assign(document.createElement('script'), { type: 'importmap', textContent: JSON.stringify(map) }));
-document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: `./app.js?v=${VERSION}`, onerror: () => oops(new Error('app.js could not load')) }));
+document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: RELEASE ? `./r/${VERSION}/app.js` : `./app.js?v=${VERSION}`, onerror: () => oops(new Error('app.js could not load')) }));
 </script>
 </body>
 </html>

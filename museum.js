@@ -1,6 +1,7 @@
 // Museum tray (W11): "Add to my museum" keeps the current build; one download per edition places every kept build
 // on its own pedestal with a sign. Kept builds survive a reload (IndexedDB, best effort; blocks saved by id).
 import { canAdd, exportMuseumDatapack, exportMuseumMcpack, museumDatapackInfo, museumMcpackInfo, toStored, fromStored, MUSEUM_MAX_ITEMS } from './export-museum.js';
+import { lock } from './lock.js';
 
 const CSS = `#museumTray{list-style:none;margin:6px 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 #museumTray li{position:relative;width:76px}
@@ -64,8 +65,10 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
     msg(items.length === 1 ? 'Kept. Make more builds and add them too, then download your museum.' : `Kept. ${items.length} builds in your museum.`);
   });
 
-  async function download(btn, make, info) {
-    btn.disabled = true; msg('Packing your museum…'); $('museumHow').hidden = true;
+  async function download(make, info) {
+    const both = [$('museumJava'), $('museumBedrock')]; // lock.js: live mode may hold them off too (w5b-infra)
+    for (const b of both) lock(b, 'making');
+    msg('Packing your museum…'); $('museumHow').hidden = true;
     try {
       const bytes = await make(items), inf = info(items), a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
@@ -75,10 +78,10 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
       msg('Downloaded. To place your museum:');
       const how = $('museumHow'); how.replaceChildren(...inf.steps.map(s => Object.assign(document.createElement('li'), { textContent: s }))); how.hidden = false;
     } catch (e) { console.error(e); msg('Could not pack the museum. Try removing a build.'); }
-    finally { btn.disabled = false; }
+    finally { for (const b of both) lock(b, 'making', false); }
   }
-  $('museumJava').addEventListener('click', e => download(e.currentTarget, exportMuseumDatapack, museumDatapackInfo));
-  $('museumBedrock').addEventListener('click', e => download(e.currentTarget, exportMuseumMcpack, museumMcpackInfo));
+  $('museumJava').addEventListener('click', () => download(exportMuseumDatapack, museumDatapackInfo));
+  $('museumBedrock').addEventListener('click', () => download(exportMuseumMcpack, museumMcpackInfo));
 
   (async () => { // kept builds from an earlier visit (before any build of this visit exists)
     try {

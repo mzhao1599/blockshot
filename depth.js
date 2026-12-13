@@ -9,7 +9,9 @@ const IDLE_MS = 90000; // free the model after this long unused (phones); the ne
 const start = dev => { modelP = load(dev); modelP.catch(() => { modelP = null; }); return modelP; };
 
 async function load(dev) {
+  performance.mark('blockshot:depth-import');
   const { pipeline, env } = await import(LIB);
+  performance.measure('blockshot:depth-import', 'blockshot:depth-import'); // w5b-infra: preload stall hunt
   env.allowLocalModels = false;
   const seen = {};
   const progress_callback = e => {
@@ -19,8 +21,9 @@ async function load(dev) {
       onProgress(v.reduce((a, x) => a + x[0], 0), v.reduce((a, x) => a + x[1], 0));
     }
   };
+  performance.mark('blockshot:depth-pipeline');
   if (dev === 'webgpu') {
-    try { const p = await pipeline('depth-estimation', ID, { device: 'webgpu', dtype: 'fp16', progress_callback }); device = 'webgpu'; return p; }
+    try { const p = await pipeline('depth-estimation', ID, { device: 'webgpu', dtype: 'fp16', progress_callback }); device = 'webgpu'; performance.measure('blockshot:depth-pipeline', 'blockshot:depth-pipeline'); return p; }
     catch (e) { console.warn('WebGPU failed, using WASM', e); }
   }
   const p = await pipeline('depth-estimation', ID, { device: 'wasm', dtype: 'q8', progress_callback });
@@ -74,4 +77,35 @@ export async function release() {
   const p = modelP;
   modelP = null;
   if (p) try { await (await p).dispose(); } catch { /* already gone */ }
+}
+
+// w5b-infra: depth of a canvas at a small size, straight through the model (no resize to 518 like estimate()).
+// For the live mirror: ~14 ms on WebGPU at 252 wide. width is rounded to a multiple of 14 (the model's patch);
+// the canvas is drawn at that size when it isn't already. -> { data, w, h, mode: 'direct' | 'estimate' }.
+// If the direct call fails it uses estimate() from then on (which itself retries on WASM after a WebGPU failure).
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225]; // Depth Anything V2 preprocessing
+const fast = { Tensor: null, off: false, c: null, f: null };
+export async function estimateFast(canvas, width = canvas.width) {
+  const pipe = await ensure();
+  if (!fast.off) try {
+    fast.Tensor ??= (await import(LIB)).Tensor;
+    const r14 = v => Math.max(14, Math.round(v / 14) * 14), w = r14(width), h = r14(width * canvas.height / canvas.width);
+    let src = canvas;
+    if (canvas.width !== w || canvas.height !== h) {
+      src = fast.c ||= document.createElement('canvas');
+      if (src.width !== w || src.height !== h) { src.width = w; src.height = h; }
+      src.getContext('2d', { willReadFrequently: true }).drawImage(canvas, 0, 0, w, h);
+    }
+    const px = src.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, n = w * h;
+    const f = fast.f?.length === 3 * n ? fast.f : (fast.f = new Float32Array(3 * n)); // reused while the size holds
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) f[k * n + i] = (px[i * 4 + k] / 255 - MEAN[k]) / STD[k];
+    const input = new fast.Tensor('float32', f, [1, 3, h, w]);
+    try {
+      const pd = (await pipe.model({ pixel_values: input })).predicted_depth, data = Float32Array.from(pd.data);
+      pd.dispose?.();
+      later();
+      return { data, w: pd.dims.at(-1), h: pd.dims.at(-2), mode: 'direct' };
+    } finally { input.dispose?.(); }
+  } catch (e) { console.warn('depth: direct call failed, using estimate()', e); fast.off = true; }
+  return { ...await estimate(canvas), mode: 'estimate' };
 }

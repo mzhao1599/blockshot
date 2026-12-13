@@ -4,13 +4,12 @@
 // ?livetest swaps the camera for a moving canvas stream (?livetest=<image url> to animate a photo),
 // through the same code path, for machines and test panes without a camera.
 // Mounted by one marked block at the end of app.js; see MODULES.md.
-import { ensure, estimate, retain } from './depth.js';
+import { ensure, estimateFast, retain } from './depth.js';
 import { lock } from './lock.js';
 import { normalizeDepth, resample, PALETTE_SIG } from './core.js';
 
 const BW = 64;                 // build width in blocks
 const DEPTH_W = [252, 182, 126]; // depth input widths (multiples of 14), stepped down if frames run slow
-const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225]; // Depth Anything V2 preprocessing
 const tune = { ema: 0.45 };    // weight of the newest depth frame (lower = smoother, laggier; 1 = off)
 const LIVE_CUT = 0.2;          // GUESS: background cut when the slider is at 0 (a room behind you reads as a wall)
 const r14 = v => Math.max(14, Math.round(v / 14) * 14);
@@ -92,7 +91,7 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     live.on = true;
     view.resetFraming(); view.setLayer(Infinity);
     btn.textContent = 'Stop live mirror'; btn.disabled = false;
-    try { r.pipe = await ensure((l, t) => t && status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`)); }
+    try { await ensure((l, t) => t && status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`)); }
     catch { await teardown(r); rebuild(); status('The depth AI could not load here, so live mode is off.'); return; }
     if (r.stopped) return;
     status('Live! Move around. Tap Freeze to turn this moment into a full build.');
@@ -128,7 +127,8 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     const g = c.getContext('2d', { willReadFrequently: true });
     g.setTransform(-1, 0, 0, 1, dw, 0); g.drawImage(v, 0, 0, dw, dh); // mirrored, like a mirror
     const t0 = performance.now();
-    const raw = await depthOf(r, c, g, dw, dh);
+    const raw = await estimateFast(c, dw); // straight through the model at this size (depth.js; w5b-infra)
+    stats.mode = raw.mode;
     const ms = performance.now() - t0;
     stats.depthCalls++; push(stats.depthMs, ms);
     // step the depth size down if frames run long (slow GPU or WASM)
@@ -148,34 +148,6 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     else for (let i = 0; i < d.length; i++) r.ema[i] += tune.ema * (d[i] - r.ema[i]);
     const job = { rgba, w: BW, h: BH, depth: { data: r.ema.slice(), w: BW, h: BH, ver: ++r.ver } };
     if (r.buildBusy) { if (r.pending) stats.dropped++; r.pending = job; } else send(r, job);
-  }
-
-  // Depth: call the model directly at a small multiple-of-14 size (~14 ms on WebGPU at 252 wide),
-  // else fall back to depth.js estimate() on the canvas (slower; resizes to 518).
-  async function depthOf(r, c, g, w, h) {
-    const pipe = r.pipe;
-    if (!r.Tensor && !r.direct) {
-      r.direct = 'probe';
-      try { // the pipeline accepts a canvas; its output gives us the Tensor class without importing the library
-        const o = await pipe(c); r.Tensor = o.predicted_depth.constructor; o.predicted_depth.dispose?.();
-      } catch { r.direct = 'off'; }
-    }
-    if (r.Tensor && pipe.model && r.direct !== 'off') {
-      const px = g.getImageData(0, 0, w, h).data, n = w * h;
-      const f = r.f?.length === 3 * n ? r.f : (r.f = new Float32Array(3 * n)); // reused while the size holds
-      for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) f[k * n + i] = (px[i * 4 + k] / 255 - MEAN[k]) / STD[k];
-      const input = new r.Tensor('float32', f, [1, 3, h, w]);
-      try {
-        const out = await pipe.model({ pixel_values: input });
-        const pd = out.predicted_depth, data = Float32Array.from(pd.data);
-        pd.dispose?.();
-        stats.mode = 'direct';
-        return { data, w: pd.dims.at(-1), h: pd.dims.at(-2) };
-      } catch (e) { console.warn('live: direct depth failed, using estimate()', e); r.direct = 'off'; }
-      finally { input.dispose?.(); }
-    }
-    stats.mode = 'estimate';
-    return estimate(c);
   }
 
   function send(r, job) {
