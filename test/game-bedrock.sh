@@ -8,7 +8,9 @@
 # Starting the server accepts Mojang's EULA, so this refuses to run unless ACCEPT_EULA=1 is set by someone
 # allowed to accept it. The server binary is cached in $DATA (first run downloads it); the world is new each run.
 # BS_MUTATE=1 runs the negative control (bad ids + one shifted build); it must print GAME FAIL naming them.
-# usage: ACCEPT_EULA=1 [BS_MUTATE=1] [PORT=19140] [DATA=test-out/bds-data] [PHOTO=<jpg>] test/game-bedrock.sh [workdir]
+# w15: the build modes' mural and ground (test/make-modes.mjs, same photo) are cases too; their BS_MUTATE plants a
+# mirrored ground picture and shifts the first case's east-facing build.
+# usage: ACCEPT_EULA=1 [BS_MUTATE=1] [PORT=19140] [DATA=test-out/bds-data] [PHOTO=<jpg>] [CASES="..."] test/game-bedrock.sh [workdir]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT=${PORT:-19140}
@@ -16,7 +18,7 @@ IMAGE=${IMAGE:-itzg/minecraft-bedrock-server:latest}
 DATA=${DATA:-test-out/bds-data}
 PHOTO=${PHOTO:-$HOME/.claude/orchestrator-state/blockshot/rig/photos/dog.jpg}
 W=${1:-test-out/game-bedrock}
-CASES=${CASES:-small wide deep tall air states palette halves shaped museum}
+CASES=${CASES:-small wide deep tall air states palette halves shaped museum mural ground}
 C=blockshot-bds-$(openssl rand -hex 3)
 
 [ "${ACCEPT_EULA:-}" = 1 ] || { echo "refusing: set ACCEPT_EULA=1 only once the EULA has been accepted by its owner"; exit 2; }
@@ -28,6 +30,7 @@ if [ -f "$PHOTO" ] && command -v ffmpeg >/dev/null; then  # a real photo build, 
   export BS_PHOTO="$W/photo.raw:96:72"; CASES="$CASES photo"
 fi
 node test/make-game.mjs "$W/exports" > "$W/summary.json"
+case " $CASES " in *" mural "*|*" ground "*) node test/make-modes.mjs "$W/exports" ${BS_PHOTO:+"$BS_PHOTO"} > "$W/modes.json";; esac  # w15
 python3 test/game_bedrock_cmds.py "$W/exports" "$W/checkpack" $CASES > "$W/cmds.txt" 2> "$W/expect.txt"
 
 # fresh world with every pack on its stack (what "activate the pack" does in the game's world settings)
@@ -37,8 +40,9 @@ for c in $CASES; do
   unzip -q "$W/exports/$c.mcpack" -d "$WD/behavior_packs/bs_$c"
   packs+=("$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["header"]["uuid"])' "$WD/behavior_packs/bs_$c/manifest.json")")
 done
-if [ -n "${BS_MUTATE:-}" ]; then  # negative control, with make-game's bad palette ids: move the east-facing small build 1 block
-  python3 -c 'import re,sys,glob; f=glob.glob(sys.argv[1]+"/functions/blockshot/*/e.mcfunction")[0]; s=open(f).read(); open(f,"w").write(re.sub(r"~(-?\d+)", lambda m: "~%d" % (int(m[1]) + 1), s, count=1))' "$WD/behavior_packs/bs_small"
+if [ -n "${BS_MUTATE:-}" ]; then  # negative control, with make-game's bad palette ids: move the first case's east-facing build 1 block
+  set -- $CASES
+  python3 -c 'import re,sys,glob; f=glob.glob(sys.argv[1]+"/functions/blockshot/*/e.mcfunction")[0]; s=open(f).read(); open(f,"w").write(re.sub(r"~(-?\d+)", lambda m: "~%d" % (int(m[1]) + 1), s, count=1))' "$WD/behavior_packs/bs_$1"
 fi
 cp -R "$W/checkpack" "$WD/behavior_packs/bscheck"; packs+=(6b1f2a52-9d8e-4b4f-8f0e-3c1d6a7b0001)
 python3 -c 'import json,sys; print(json.dumps([{"pack_id": u, "version": [1, 0, 0]} for u in sys.argv[1:]]))' "${packs[@]}" > "$WD/world_behavior_packs.json"
