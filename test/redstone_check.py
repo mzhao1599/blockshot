@@ -115,10 +115,10 @@ else:
                     if str(t.get('id')) == 'Music': notes_at[(int(t['x']), int(t['y']), int(t['z']))] = int(t['note'])
         db.close()
         print(f'world block entities read: {len(notes_at)} note blocks')
-    INAME = {'bass_drum': 'basedrum', 'basedrum': 'basedrum', 'hihat': 'hat', 'hat': 'hat', 'chimes': 'chime', 'iron_xylophone': 'iron_xylophone', 'cowbell': 'cow_bell', 'cow_bell': 'cow_bell'}
+    INAME = {'bassattack': 'bass', 'bd': 'basedrum', 'bass_drum': 'basedrum', 'basedrum': 'basedrum', 'hihat': 'hat', 'hat': 'hat', 'chimes': 'chime', 'iron_xylophone': 'iron_xylophone', 'cowbell': 'cow_bell', 'cow_bell': 'cow_bell'}
     def norm(s):
         if s is None: return None
-        s = s.lower().replace('minecraft:', ''); return INAME.get(s, s)
+        s = s.lower().replace('minecraft:', '').removeprefix('note.'); return INAME.get(s, s)
     def observed(c, k, ph):
         key = f'c{c}n{k}'; t = play.get(ph, {}).get(key)
         n = X['copies'][c]['notes'][k]
