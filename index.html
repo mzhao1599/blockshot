@@ -38,19 +38,20 @@ header .wrap{padding-block:10px 12px}
 h1{font:700 clamp(24px,6.4vw,46px)/1.05 'Pixelify Sans',Inter,sans-serif;margin:0}
 header .sub{margin:4px 0 0;font-size:14px;line-height:1.4;max-width:62ch}
 @media(max-width:820px){header .long{display:none}}
-@media(min-width:821px){header .wrap{padding-block:18px 20px}header .sub{font-size:17px}}
+@media(min-width:821px){header .wrap{padding-block:14px 16px}h1{font-size:40px}header .sub{font-size:16px}}
 /* app: stage (switch, 3D view, examples, actions) + panel; phones stack them, stage first */
 main.app{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-block:12px 24px}
-@media(min-width:821px){main.app{grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px;padding-block:24px}}
+@media(min-width:821px){main.app{grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px;padding-block:16px 24px}}
 .stage{display:flex;flex-direction:column;gap:8px}
 aside{display:flex;flex-direction:column;gap:14px}
-.switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.switch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:12px}
 .switch input,.chips input{position:absolute;opacity:0;pointer-events:none}
-.switch span{display:block;text-align:center;font-weight:600;padding:8px 4px;border-radius:9px;cursor:pointer;white-space:nowrap;font-size:15px}
+.switch span{display:block;text-align:center;font-weight:600;padding:8px 4px;border-radius:9px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+@media(max-width:400px){.switch span{font-size:14px}}
 .switch input:checked+span{background:var(--ink);color:var(--bg)}
 .switch input:focus-visible+span,.chips input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
 #view{position:relative;background:var(--sky);border-radius:12px;overflow:hidden;height:min(42vh,400px);min-height:280px}
-@media(min-width:821px){#view{height:min(64vh,600px);min-height:440px}}
+@media(min-width:821px){#view{height:clamp(340px,calc(100vh - 440px),600px);min-height:0}}
 #view canvas{display:block;width:100%;height:100%;touch-action:none}
 @media(pointer:coarse){#view canvas{touch-action:pan-y!important}} /* phones: an up/down swipe on the 3D view scrolls the page; sideways spins, pinch zooms (beats OrbitControls' inline none) */
 #stats{position:absolute;left:10px;bottom:10px;background:light-dark(#ffffffe6,#0b1620e6);padding:5px 10px;border-radius:8px;font-size:13px;max-width:calc(100% - 20px)}
@@ -69,6 +70,8 @@ button.big{font-size:18px}
 .drop img:not([src]){display:none}
 label{display:block;font-size:14px;font-weight:600}
 label span{float:right;font-weight:400;color:var(--mute)}
+.switch span,.chips span,.modes span{float:none}
+#liveBtn{background:var(--card);border-color:var(--line);color:var(--ink)} /* one orange action per screen: the live mirror is a second way in */
 input[type=range]{width:100%;height:28px;accent-color:var(--acc)}
 select,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;width:100%;cursor:pointer}
 button.go{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
@@ -96,6 +99,7 @@ dialog#sheet::backdrop{background:#0009}
 .sheet-head h2{flex:1;margin:0;font-size:22px}
 .sheet-head button{width:44px;padding:0;flex:none;font-size:20px}
 .sheet-body{display:flex;flex-direction:column;gap:12px;padding:14px 16px 20px}
+#sheetGame,#sheetShare,#sheetSong{display:flex;flex-direction:column;gap:10px}
 #sheet[data-show=game] #sheetShare,#sheet[data-show=share] #sheetGame,#sheet:not([data-show=song]) #sheetSong,#sheet[data-show=song] #sheetGame,#sheet[data-show=song] #sheetShare{display:none}
 #sheet .ig-h{display:none}
 #sheet .minor{font-size:14px;font-weight:600;color:var(--mute);margin:6px 0 -4px;border-top:1px solid var(--line);padding-top:12px}
@@ -113,10 +117,10 @@ h2{font:700 24px/1.1 'Pixelify Sans',Inter,sans-serif;margin:0 0 10px}
 #layer{width:100%;image-rendering:pixelated;border-radius:8px;background:repeating-conic-gradient(var(--line) 0 25%,transparent 0 50%) 0 0/16px 16px;margin-top:8px}
 #layerInfo{font-size:14px;color:var(--mute)}
 #how h2{grid-column:1/-1;margin:0}
-#how ol{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-column:1/-1}
-@media(min-width:821px){#how ol{grid-template-columns:repeat(3,minmax(0,1fr))}}
-#how li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-#how li b{display:block;font:700 19px/1.2 'Pixelify Sans',Inter,sans-serif;margin-bottom:4px}
+#how>ol{list-style:none;margin:0;padding:0;display:grid;gap:12px;grid-column:1/-1}
+@media(min-width:821px){#how>ol{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#how>ol>li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+#how>ol>li b{display:block;font:700 19px/1.2 'Pixelify Sans',Inter,sans-serif;margin-bottom:4px}
 #how .proof{grid-column:1/-1;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--grass);border-radius:12px;padding:14px 16px}
 #how .proof ul{margin:6px 0 0;padding-left:20px}
 #how .big-n{font:700 22px/1.2 'Pixelify Sans',Inter,sans-serif}
@@ -184,14 +188,14 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 <dialog id="sheet" aria-labelledby="sheetH">
   <div class="sheet-head"><h2 id="sheetH">Get it into Minecraft</h2><button id="sheetX" aria-label="Close">✕</button></div>
   <div class="sheet-body">
-    <div id="sheetGame" style="display:flex;flex-direction:column;gap:10px">
+    <div id="sheetGame">
       <div id="slot-export">
       <h3 class="minor">Also</h3>
       <div class="row" id="guideRow"></div>
       </div>
     </div>
-    <div id="sheetShare" style="display:flex;flex-direction:column;gap:10px"><div id="slot-share"></div></div>
-    <div id="sheetSong" style="display:flex;flex-direction:column;gap:10px"></div>
+    <div id="sheetShare"><div id="slot-share"></div></div>
+    <div id="sheetSong"></div>
   </div>
 </dialog>
 <div id="slot-below">

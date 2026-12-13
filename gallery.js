@@ -118,7 +118,7 @@ export function mount(view, { onPick, onOwn, onSong }) {
     btns.set(it.id, b); row.append(b);
     if (it === ITEMS[0] && onSong) { // the song example card
       const sb = document.createElement('button'); sb.type = 'button'; sb.className = 'song'; sb.title = 'Song → note-block machine';
-      sb.innerHTML = `<img src="${file('song', '-t.webp')}" alt="" decoding="async" loading="lazy"><span>🎵 Song machine</span>`;
+      sb.innerHTML = `<img src="${file('song', '-t.webp')}" alt="" decoding="async" loading="lazy"><span>🎵 Song</span>`;
       sb.addEventListener('click', onSong);
       btns.set('song', sb); row.append(sb);
     }

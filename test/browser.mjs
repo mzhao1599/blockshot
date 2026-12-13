@@ -36,7 +36,7 @@ async function launch() {
     else if (m.method && on.has(m.method)) for (const f of on.get(m.method)) f(m.params);
   };
   const send = (method, params = {}) => new Promise((ok, no) => { const i = ++id; wait.set(i, [ok, no]); sock.send(JSON.stringify({ id: i, method, params })); });
-  const close = async () => { await Promise.race([send('Browser.close').catch(() => {}), sleep(1500)]); p.kill(); sock.close(); await sleep(300); rmSync(dir, { recursive: true, force: true }); };
+  const close = async () => { await Promise.race([send('Browser.close').catch(() => {}), sleep(1500)]); p.kill(); sock.close(); await sleep(300); try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} };
   const once = method => new Promise(r => { const s = on.get(method) || new Set(); on.set(method, s); const f = x => { s.delete(f); r(x); }; s.add(f); });
   await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
   return { send, close, once };
@@ -118,6 +118,9 @@ async function shots(url, dir) {
       await ev(c, `document.querySelector('[name=topMode][value=song]').click()`);
       await until(c, `!!window.blockshotSong?.machine`, 20000); await settle(c);
       await shot(c, join(dir, `${name}-4-song-mode.png`));
+      await ev(c, `document.getElementById('getIt').click()`); await settle(c);
+      await shot(c, join(dir, `${name}-4b-song-sheet.png`));
+      await ev(c, `document.getElementById('sheet').close()`);
       await ev(c, `scrollTo(0, 0)`);
       await shot(c, join(dir, `${name}-5-full-page-song.png`), true);
       await ev(c, `document.querySelector('[name=topMode][value=photo]').click()`); await settle(c);

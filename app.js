@@ -34,7 +34,9 @@ function halfMark(g, x, y, w, top) { // a half-block quarter: lighter + dark sla
   g.beginPath(); g.moveTo(x, y + w); g.lineTo(x + w, y); g.stroke();
 }
 function drawLayer() {
-  const m = S.m, y = Math.min(S.layer, m.sy) - 1;
+  const m = S.m, per = m.sx * m.sz;
+  let y = Math.min(S.layer, m.sy) - 1;
+  if (S.layer >= m.sy) while (y > 0 && !m.grid.subarray(y * per, (y + 1) * per).some(b => b >= 0)) y--; // at the top: the highest layer with blocks
   const cv = $('layer'), cell = Math.max(3, Math.floor(640 / Math.max(m.sx, m.sz)));
   cv.width = m.sx * cell; cv.height = m.sz * cell;
   const g = cv.getContext('2d');
@@ -279,7 +281,7 @@ $('slot-controls').insertAdjacentHTML('afterbegin', `
     <label class="check"><input type="radio" name="cutMode" value="subject" checked> Cut out the subject</label>
     <label class="check"><input type="radio" name="cutMode" value="scene"> Keep the whole scene</label>
   </div>
-  <canvas id="cutView" tabindex="0" role="button" style="width:100%;border-radius:8px;cursor:crosshair;margin-top:6px" aria-label="Your photo with the subject highlighted. Tap the subject if the wrong thing is picked. With a keyboard: arrow keys aim, Enter cuts out that spot."></canvas>
+  <canvas id="cutView" tabindex="0" role="button" style="display:block;max-width:100%;max-height:220px;margin:6px auto 0;border-radius:8px;cursor:crosshair" aria-label="Your photo with the subject highlighted. Tap the subject if the wrong thing is picked. With a keyboard: arrow keys aim, Enter cuts out that spot."></canvas>
   <small id="cutHint" style="color:var(--mute)">${TAP_HINT}</small>
   <label class="check"><input type="checkbox" id="statue" checked> Statue: stands free, rounded back</label>
 </div>`);
@@ -364,7 +366,7 @@ if (probe) window.__bs = { view, S }; // proof probe hook
 S.mode = 'statue';
 const LABELS = { statue: '🗿 Statue', relief: '🖼 Wall relief', mural: '▦ Mural', ground: '⬚ Floor', map: '🗺 Map art' }; // names on the picker
 document.head.insertAdjacentHTML('beforeend', `<style>
-.modes{display:flex;flex-wrap:wrap;gap:6px}.modes label{flex:1 1 auto}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .modes input{position:absolute;opacity:0;pointer-events:none}
 .modes span{display:block;text-align:center;font-weight:600;padding:9px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;white-space:nowrap}
 .modes input:checked+span{background:var(--acc);border-color:var(--acc);color:#1b0d00}
