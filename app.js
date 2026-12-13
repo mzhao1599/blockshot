@@ -70,7 +70,7 @@ worker.onmessage = ({ data: r }) => {
   if (r.id !== inFlight) return;
   inFlight = 0;
   if (r.error) console.error(r.error);
-  else if (r.id >= validFrom) {
+  else if (r.id >= validFrom && !live.on) { // live mirror owns the view while on (live.js)
     const t0 = performance.now();
     const wasTop = !S.m || S.layer >= S.m.sy;
     S.m = r.model;
@@ -184,5 +184,11 @@ function starter() {
   g.fillStyle = '#2f7d2a'; g.beginPath(); g.arc(78, 185, 40, 0, 7); g.fill();
   return c.toDataURL('image/png');
 }
+// ---------- live webcam mirror (live.js owns it; this is its only hook) ----------
+const live = { on: false }; // while on, photo builds wait; Stop calls rebuild()
+import('./live.js').then(L => L.mountLive({ slot: $('slot-input'), view, useImage, rebuild, status, live }))
+  .then(api => { window.blockshotLive = api; }); // test handle
+
 labels();
 useImage(starter());
+

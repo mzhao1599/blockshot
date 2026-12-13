@@ -12,6 +12,7 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `pipeline.worker.js` | module Web Worker: match + voxelize + mesh | message shape below |
 | `view3d.js` | three.js scene, framing, layer clipping, capture | API below |
 | `depth.js` | depth model load + run | API below |
+| `live.js` | live webcam mirror: camera, per-frame depth + build, Freeze, Stop | API below |
 
 ## Mount slots (index.html)
 
@@ -64,6 +65,14 @@ Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job r
 - `ensure(progress?)` – load the model once (WebGPU fp16, else WASM q8). `progress(loadedBytes, totalBytes)`.
 - `preloadWhenIdle(progress?)` – start `ensure` when the visitor is idle (for a lazy policy; boot still loads at once today).
 - `estimate(url)` -> `{ data, w, h }`. If inference fails on WebGPU, rebuilds on WASM q8 and retries once.
+
+## live.js
+
+`mountLive({ slot, view, useImage, rebuild, status, live })` adds the "Live mirror" button to `slot` and returns `{ start, stop, freeze, stats, tune, gpu, running }` (test handle `window.blockshotLive`). Mounted by the one marked block at the end of `app.js`; while `live.on` is true, `app.js` does not apply its own builds to the view, and Stop calls `rebuild()`.
+- Per video frame (`requestVideoFrameCallback`, else rAF): mirrored frame -> depth at 252 wide (steps down to 182/126 if slow) -> EMA -> its own `pipeline.worker.js` instance at 64 blocks wide. A busy stage skips frames; nothing queues.
+- Depth calls `(await ensure()).model({ pixel_values })` directly (the pipeline object `ensure()` resolves to). If that shape is missing or throws, it falls back to `estimate(canvas)`.
+- Freeze: 3-2-1 countdown, full-resolution mirrored frame -> `useImage(blobURL)` (the normal photo flow). Stop/Freeze stop every camera track and terminate the worker.
+- `?livetest` replaces the camera with a moving canvas stream (`?livetest=<image url>` animates that image).
 
 ## Timing
 
