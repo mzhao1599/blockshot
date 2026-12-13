@@ -4,6 +4,7 @@ import { BLOCKS, stacks } from './core.js';
 import { litematic, schem } from './nbt.js';
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
+import * as cutout from './cutout.js'; // w3-likeness
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -41,14 +42,14 @@ function drawLayer() {
 // ---------- pipeline (runs in a worker; one job in flight, newest settings win) ----------
 let px = { img: null, key: '', data: null };
 function pixels(W, H) {
-  const key = W + 'x' + H;
-  if (px.img === S.img && px.key === key) return px.data;
+  const key = W + 'x' + H, src = source();
+  if (px.img === src && px.key === key) return px.data;
   // two-step downscale for smoother averages
   const big = document.createElement('canvas'); big.width = W * 4; big.height = H * 4;
-  const bg = big.getContext('2d'); bg.imageSmoothingQuality = 'high'; bg.drawImage(S.img, 0, 0, big.width, big.height);
+  const bg = big.getContext('2d'); bg.imageSmoothingQuality = 'high'; bg.drawImage(src, 0, 0, big.width, big.height);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, W, H);
-  px = { img: S.img, key, data: g.getImageData(0, 0, W, H).data };
+  px = { img: src, key, data: g.getImageData(0, 0, W, H).data };
   return px.data;
 }
 const worker = new Worker(new URL('./pipeline.worker.js', import.meta.url), { type: 'module' });
@@ -57,13 +58,14 @@ function rebuild() {
   if (!S.img) return;
   if (inFlight) { dirty = true; return; }
   dirty = false;
-  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
+  const src = source(), iw = src.naturalWidth || src.width, ih = src.naturalHeight || src.height;
   let W = +$('w').value, H = Math.round(W * ih / iw);
   if (H > 160) { W = Math.max(8, Math.round(W * 160 / H)); H = 160; }
   inFlight = ++jobs; sentAt = performance.now();
   worker.postMessage({
-    id: inFlight, rgba: pixels(W, H), w: W, h: H, depth: S.depth,
-    opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked },
+    id: inFlight, rgba: pixels(W, H), w: W, h: H, depth: subjectOn() ? S.cut.depth : S.depth,
+    opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked,
+      subject: subjectOn() ? S.cut.ver : 0, statue: subjectOn() && $('statue').checked }, // w3-likeness
   });
 }
 worker.onmessage = ({ data: r }) => {
@@ -86,7 +88,8 @@ worker.onmessage = ({ data: r }) => {
 worker.onerror = e => console.error('pipeline worker', e.message || e);
 
 const labels = () => {
-  $('wv').textContent = $('w').value; $('dv').textContent = $('d').value + ' blocks';
+  $('wv').textContent = $('w').value;
+  $('dv').textContent = subjectOn() && $('statue').checked ? '×' + (+$('d').value / 20).toFixed(2).replace(/0$/, '') : $('d').value + ' blocks'; // w3-likeness
   $('cv').textContent = $('c').value + '%'; $('tv').textContent = $('t').value + '%';
 };
 for (const id of ['w', 'd', 'c', 't']) $(id).addEventListener('input', () => { labels(); rebuild(); });
@@ -108,6 +111,7 @@ async function runDepth() {
     S.depth = { ...d, ver: mine };
     status(`Done. Depth read in ${((performance.now() - t0) / 1000).toFixed(1)} s on your device. Drag the sliders to tune it.`);
     rebuild();
+    runCutout(mine); // w3-likeness
   } catch (e) {
     console.error(e);
     status('The depth AI could not load here, so this is a flat build. Pixel-art mode still works.');
@@ -131,7 +135,7 @@ async function useImage(src) {
     img = new Image(); img.src = src; await img.decode();
   }
   if (S.url && S.url.startsWith('blob:') && S.url !== src) URL.revokeObjectURL(S.url);
-  S.img = img; S.url = src; S.depth = null; view.resetFraming();
+  S.img = img; S.url = src; S.depth = null; S.cut = null; view.resetFraming(); showCut(); // w3-likeness: cut reset
   validFrom = jobs + 1; // results for the old photo are dropped
   $('thumb').src = src;
   status('Flat preview ready. Adding depth…');
@@ -184,5 +188,84 @@ function starter() {
   g.fillStyle = '#2f7d2a'; g.beginPath(); g.arc(78, 185, 40, 0, 7); g.fill();
   return c.toDataURL('image/png');
 }
+// ---------- w3-likeness: subject cutout + statue controls (owner: w3-likeness) ----------
+function source() { return subjectOn() ? S.cut.img : S.img; }
+function subjectOn() { return !!(S.cut && S.cut.on); }
+$('slot-controls').insertAdjacentHTML('afterbegin', `
+<div id="cutBox" hidden>
+  <div class="row" role="radiogroup" aria-label="What to build">
+    <label class="check"><input type="radio" name="cutMode" value="subject" checked> Cut out the subject</label>
+    <label class="check"><input type="radio" name="cutMode" value="scene"> Keep the whole scene</label>
+  </div>
+  <canvas id="cutView" style="width:100%;border-radius:8px;cursor:crosshair;margin-top:6px" aria-label="Your photo with the subject highlighted. Tap the subject if the wrong thing is picked."></canvas>
+  <small id="cutHint" style="color:var(--mute)">Wrong thing? Tap the subject in the photo.</small>
+  <label class="check"><input type="checkbox" id="statue" checked> Statue: stands free, rounded back</label>
+</div>`);
+const cutHint = t => { $('cutHint').textContent = t; };
+function showCut() {
+  const on = subjectOn();
+  $('cutBox').hidden = !S.cut;
+  $('c').closest('label').hidden = on; // the depth cut is not needed when the subject is cut out
+  $('statue').closest('label').hidden = !on;
+  labels();
+  if (!S.cut) return;
+  const cv = $('cutView'), iw = S.img.naturalWidth, ih = S.img.naturalHeight, k = Math.min(1, 480 / Math.max(iw, ih));
+  cv.width = Math.round(iw * k); cv.height = Math.round(ih * k);
+  const g = cv.getContext('2d');
+  g.drawImage(S.img, 0, 0, cv.width, cv.height);
+  if (!S.cut.mask) return;
+  g.fillStyle = '#000a'; g.fillRect(0, 0, cv.width, cv.height); // dim, then draw the subject on top at full brightness
+  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+  const cg = c.getContext('2d');
+  cg.drawImage(S.img, 0, 0, c.width, c.height);
+  cg.globalCompositeOperation = 'destination-in'; cg.drawImage(S.cut.mask.canvas, 0, 0, c.width, c.height);
+  g.drawImage(c, 0, 0);
+}
+let cutVer = 0;
+function setMask(mask, on) {
+  const cut = cutout.cutImage(S.img, mask), ver = ++cutVer;
+  S.cut = { mask, on, img: cut.canvas, depth: S.depth && cutout.cropDepth(S.depth, cut.box, S.depth.ver + '/' + ver), ver };
+  showCut(); rebuild();
+}
+async function runCutout(mine) {
+  S.cut = { on: false }; showCut(); cutHint('Finding the subject…');
+  try {
+    await cutout.ensure((l, t) => { prog(l / t); status(`Downloading the cutout AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`); });
+    if (mine !== S.busy) return;
+    status('Finding the subject…');
+    const r = await cutout.auto(S.url, S.depth);
+    if (mine !== S.busy) return;
+    status(r.found ? 'Done. The subject is cut out as a free-standing statue. Drag to spin it.' : 'Done. No clear subject, so this keeps the whole scene.');
+    if (r.mask) setMask(r.mask, r.found); else showCut();
+    if (!r.found) document.querySelector('[name=cutMode][value=scene]').checked = true;
+    else document.querySelector('[name=cutMode][value=subject]').checked = true;
+    cutHint(r.found ? 'Wrong thing? Tap the subject in the photo.' : 'No clear subject, so this keeps the whole scene. Tap something in the photo to cut it out.');
+    window.__cut = r.all; // diagnostics for the proof probe
+  } catch (e) {
+    console.error(e);
+    if (mine === S.busy) { S.cut = null; showCut(); status('The cutout AI could not run here, so this keeps the whole scene.'); }
+  }
+}
+for (const r of document.querySelectorAll('[name=cutMode]')) r.addEventListener('change', () => {
+  if (!S.cut) return;
+  if (r.value === 'subject' && !S.cut.mask) { cutHint('Tap the subject in the photo first.'); document.querySelector('[name=cutMode][value=scene]').checked = true; return; }
+  S.cut.on = r.value === 'subject'; showCut(); rebuild();
+});
+$('statue').addEventListener('change', () => { labels(); rebuild(); });
+$('cutView').addEventListener('click', async e => {
+  if (!S.cut || !S.depth) return;
+  const b = e.target.getBoundingClientRect(), mine = S.busy;
+  cutHint('Cutting out what you tapped…');
+  try {
+    const r = await cutout.pick(S.url, (e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, S.depth);
+    if (mine !== S.busy) return;
+    document.querySelector('[name=cutMode][value=subject]').checked = true;
+    setMask(r.mask, true);
+    cutHint('Wrong thing? Tap the subject in the photo.');
+  } catch (err) { console.error(err); cutHint('That did not work. Try tapping again.'); }
+});
+if (new URLSearchParams(location.search).has('probe')) window.__bs = { view, S }; // proof probe hook
+// ---------- end w3-likeness ----------
+
 labels();
 useImage(starter());
