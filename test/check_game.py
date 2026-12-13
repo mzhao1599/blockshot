@@ -16,12 +16,25 @@ def ok(cond, msg):
     if not cond: fails.append(msg)
     return cond
 
+# Half blocks turn with the build: Java stairs `facing` (north east south west, clockwise), Bedrock stairs
+# weirdo_direction (0 east, 1 west, 2 south, 3 north). Facing the player n/e/s/w = 0..3 quarter turns clockwise.
+TURN = {'n': 0, 'e': 1, 's': 2, 'w': 3}
+CW = ['north', 'east', 'south', 'west']
+WEIRDO = {0: 'east', 1: 'west', 2: 'south', 3: 'north'}
+def turn_java(jp, q):
+    return {**jp, 'facing': CW[(CW.index(jp['facing']) + q) % 4]} if 'facing' in jp else jp
+def turn_bedrock(bp, q):
+    if 'weirdo_direction' not in bp: return bp
+    d = CW[(CW.index(WEIRDO[bp['weirdo_direction']]) + q) % 4]
+    return {**bp, 'weirdo_direction': next(k for k, v in WEIRDO.items() if v == d)}
+
 def expected(exp, fc, field):
     (fx, fz), (rx, rz) = FACE[fc]; sx, sy, sz = exp['size']; out = {}
     for x, y, z, jn, bn, jp, bp in exp['vox']:
         fwd, lat = GAP + (sz - 1 - z), x - sx // 2
         if field == 'bedrock' and fc in 'ew' and bp.get('pillar_axis') in ('x', 'z'):  # pre-turned a quarter
             bp = {**bp, 'pillar_axis': 'z' if bp['pillar_axis'] == 'x' else 'x'}
+        jp, bp = turn_java(jp, TURN[fc]), turn_bedrock(bp, TURN[fc])
         out[(fx * fwd + rx * lat, y, fz * fwd + rz * lat)] = (jn, jp) if field == 'java' else (bn, bp)
     return out
 
@@ -53,6 +66,7 @@ def java(d, case, exp):
                     x, y, zz = (int(v) for v in b['pos']); ok(0 <= x < size[0] and 0 <= y < size[1] and 0 <= zz < size[2], 'pos in tile')
                     wx, wz = ROT[rot](x, zz); key = (dx + wx, dy + y, dz + wz)
                     name = pal[int(b['state'])]
+                    name = (name[0], turn_java(name[1], {'none': 0, 'clockwise_90': 1, '180': 2, 'counterclockwise_90': 3}[rot]))  # /place turns states
                     if name[0] == 'minecraft:air': ok(exp['clearAir'], f'{case} air without clearAir'); continue
                     ok(key not in world, f'{case} {fc} overlap {key}'); world[key] = name
                 if fn == 'function' and fc == 'n': n_tiles += 1
@@ -104,7 +118,7 @@ def bedrock(d, case, exp):
     return n_tiles
 
 d = sys.argv[1]
-for case in sys.argv[2:] or ['small', 'wide', 'deep', 'tall', 'air', 'states']:
+for case in sys.argv[2:] or ['small', 'wide', 'deep', 'tall', 'air', 'states', 'halves', 'shaped']:
     exp = json.load(open(f'{d}/{case}.json')); before = len(fails)
     jt, bt = java(d, case, exp), bedrock(d, case, exp)
     print(f'{case:7s} size {exp["size"]} blocks {len(exp["vox"])} java tiles {jt} bedrock tiles {bt} -> {"PASS" if len(fails) == before else "FAIL"}')

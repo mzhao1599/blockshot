@@ -15,8 +15,8 @@ names = re.findall(r'The block at \S+ is (.*?) \(expected: Barrier\)', log)  # w
 errs = [l for l in lines if re.search(r'\b(ERROR|WARN)\b', l) and not re.search(
     r'BSSIGN|No targets matched|[Tt]elemetry|did not match|The block at|Block State|Content logging', l)]
 
-print(f'packs on the world stack: {len(packs)} (want {len(cases) + 1})')
-allpass = len(packs) == len(cases) + 1 and len(ok) > 0
+print(f'packs on the world stack: {len(packs)} (want {len([c for c in cases if c != "probe"]) + 1})')
+allpass = len(packs) == len([c for c in cases if c != 'probe']) + 1 and len(ok) > 0
 for c in cases:
     bad = [f for f in fails if f[0] == c]
     rows = [(s, ok.get((c, s)), n) for (cc, s), n in expect.items() if cc == c]

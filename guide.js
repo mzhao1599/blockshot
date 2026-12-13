@@ -6,6 +6,7 @@
 // (inside both A4 and Letter with 10 mm margins). Each page is an explicit .page div with a hard break.
 
 import { lock } from './lock.js';
+import { stateLabel, itemId } from './shapes.js'; // w9-halfblocks
 
 const PAGE_W = 190, PAGE_H = 250, GAP = 4;
 const MIN_CELL = 2.6;          // mm; smallest cell that still shows a legible letter
@@ -242,10 +243,26 @@ export function buildGuide(model, BLOCKS, opts = {}) {
   // palette index -> id, only for the indexes the grid really uses
   const ids = new Array(BLOCKS.length), info = new Map();
   for (let i = 0; i < BLOCKS.length; i++) { ids[i] = BLOCKS[i].id; info.set(BLOCKS[i].id, { rgb: BLOCKS[i].rgb }); }
-  const { units, perLayer } = layerUnits({ sx, sy, sz, grid }, ids, info);
+  // w9-halfblocks: each slab/stair state gets its own letter in the layer grids, each slab/stair item its own shopping row
+  let lgrid = grid, item = ids;
+  if (model.shape) {
+    const key = new Map();
+    item = ids.slice(); lgrid = Int32Array.from(grid);
+    for (let i = 0; i < grid.length; i++) {
+      const b = grid[i], s = model.shape[i];
+      if (b < 0 || !s) continue;
+      if (!key.has(b * 64 + s)) {
+        const label = stateLabel(b, s), it = itemId(b, s);
+        key.set(b * 64 + s, ids.length); ids.push(label); item.push(it);
+        info.set(label, { rgb: BLOCKS[b].rgb }); info.set(it, { rgb: BLOCKS[b].rgb });
+      }
+      lgrid[i] = key.get(b * 64 + s);
+    }
+  }
+  const { units, perLayer } = layerUnits({ sx, sy, sz, grid: lgrid }, ids, info);
   const totals = new Map();
   let total = 0;
-  for (let i = 0; i < grid.length; i++) { const b = grid[i]; if (b >= 0) { totals.set(ids[b], (totals.get(ids[b]) || 0) + 1); total++; } }
+  for (let i = 0; i < grid.length; i++) { const b = lgrid[i]; if (b >= 0) { totals.set(item[b], (totals.get(item[b]) || 0) + 1); total++; } }
   const shop = shopPages(shopRows(totals, info), total);
   const pages = pack(units);
   const nPages = 1 + shop.length + pages.length;

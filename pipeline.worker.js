@@ -2,9 +2,9 @@
 // Message shapes are documented in MODULES.md.
 // Imports carry this worker's own ?v=VERSION (a worker has no import map; MODULES.md), so it never mixes deploys.
 // The handler is set before the await, so a message that arrives while they load waits instead of being lost.
-const v = new URL(import.meta.url).search, libs = Promise.all([import('./core.js' + v), import('./mesh.js' + v), import('./modes.js' + v)]);
+const v = new URL(import.meta.url).search, libs = Promise.all([import('./core.js' + v), import('./mesh.js' + v), import('./modes.js' + v), import('./shapes.js' + v)]);
 self.onmessage = e => libs.then(() => run(e.data), err => self.postMessage({ id: e.data.id, error: 'worker load: ' + err.message }));
-const [{ BLOCKS, PALETTE_SIG, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample }, { meshModel, shadeTable }, { buildMode }] = await libs; // w10-modes: buildMode
+const [{ BLOCKS, PALETTE_SIG, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample }, { meshModel, shadeTable }, { buildMode, isFlat }, { shapeModel }] = await libs; // w10-modes: buildMode; w9-halfblocks: shapeModel
 
 const table = shadeTable(BLOCKS);
 // Per photo + size + mask: cleaned mask, smoothed depth, statue body shape. Sliders reuse it.
@@ -52,12 +52,14 @@ function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
       }
     }
     if (!map) removeIslands(model);
+    // w9-halfblocks: slabs and stairs on edges, statue and relief only (a flat build stays 1 block; on map art a half block would change heights and map colors)
+    if (opts.smooth && !isFlat(opts.mode)) shapeModel(model, { palette: opts.palette });
     const t1 = performance.now();
     const mesh = meshModel(model, table);
     const t2 = performance.now();
     const ms = { model: t1 - t0, mesh: t2 - t1 };
     self.postMessage({ id, model, mesh, ms, map, pal: PALETTE_SIG },
-      [model.grid.buffer, mesh.pos.buffer, mesh.col.buffer, mesh.uv.buffer, mesh.idx.buffer, mesh.layerEnd.buffer]);
+      [model.grid.buffer, ...(model.shape ? [model.shape.buffer] : []), mesh.pos.buffer, mesh.col.buffer, mesh.uv.buffer, mesh.idx.buffer, mesh.layerEnd.buffer]);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.stack || err) });
   }

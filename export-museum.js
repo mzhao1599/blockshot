@@ -233,16 +233,17 @@ export async function exportMuseumMcpack(items) {
     files.push({ name: `structures/blockshot/${id}.mcstructure`, data });
     return `structure load "blockshot:${id}" ~${at[0]} ~${at[1]} ~${at[2]}`;
   };
+  // block list once per piece; a build with half blocks needs its own per facing, as its stairs turn with it (w9-halfblocks)
   const used = L.place.map(({ pedestal, build }) => [usedBlocks(pedestal.m), usedBlocks(build.m)]);
   for (const fc of Object.keys(FACINGS)) {
     const lines = [], checks = [], quarter = fc === 'e' || fc === 'w';
     for (const [i, { lip, pedestal, build }] of L.place.entries()) {
       await new Promise(r => setTimeout(r)); // let the page paint between builds (a phone can take seconds)
       for (const [j, [tag, p]] of [['p', pedestal], ['b', build]].entries()) {
-        const fm = facingModel(p.m, fc), d = shift(L, p, fc);
+        const fm = facingModel(p.m, fc), d = shift(L, p, fc), fu = fm.shape ? usedBlocks(fm) : used[i][j];
         tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
           const at = add(add(fm.min, t.o), d);
-          lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used: used[i][j], quarter }), at));
+          lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used: fu, quarter }), at));
           // a pedestal tile is solid stone: its 4 corners prove that tile landed. Count the ones found (a check in an
           // unloaded chunk just errors, so only a full count passes); Bedrock has no execute store.
           if (tag === 'p') for (const [cx, cz] of [[0, 0], [t.s[0] - 1, 0], [0, t.s[2] - 1], [t.s[0] - 1, t.s[2] - 1]])

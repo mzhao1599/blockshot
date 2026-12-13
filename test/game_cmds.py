@@ -6,6 +6,7 @@
 import json, sys
 
 GAP, Y = 2, -60  # superflat: grass top at -61, feet at -60
+CW = ['north', 'east', 'south', 'west']
 FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0, 1), -90), 'w': ((-1, 0), (0, -1), 90)}
 d, cases = sys.argv[1], sys.argv[2:]
 out, expect = ['scoreboard objectives add bs dummy', 'scoreboard players set ok bs 0', 'scoreboard players set bad bs 0'], 0
@@ -29,6 +30,8 @@ for ci, case in enumerate(cases):
                 jp = {**jp, 'axis': {'x': 'z', 'z': 'x'}.get(jp['axis'], jp['axis'])}
             if 'rotation' in jp:  # w11-museum: a standing sign turns with the build
                 jp = {**jp, 'rotation': str((int(jp['rotation']) + {'n': 0, 's': 8, 'e': 4, 'w': 12}[fc]) % 16)}
+            if 'facing' in jp:  # w9-halfblocks: and turns stairs: facing the player n/e/s/w = 0..3 quarter turns clockwise
+                jp = {**jp, 'facing': CW[(CW.index(jp['facing']) + 'nesw'.index(fc)) % 4]}
             props = ','.join(f'{k}={v}' for k, v in jp.items())
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = jn + (f'[{props}]' if props else '')
         xs = [p[0] for p in want]; zs = [p[2] for p in want]
@@ -57,6 +60,27 @@ for ci, case in enumerate(cases):
             fwd, lat = GAP + (sz - 1 - z), x - sx // 2; p = (X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)
             signs.append(f'data get block {p[0]} {p[1]} {p[2]} front_text')
             print(f'SIGN {p[0]} {p[1]} {p[2]} ' + json.dumps(lines), file=sys.stderr)
+# Physical probe (where the half really is, not just the state's name): armor stands dropped on the high and
+# low quarter of lone oak stairs (each facing, upright) and on slabs; a stand on a low part stands 0.5 up, so the
+# block under the stair is 0.75 below its feet; on a high part the stair itself is. Small stands (0.25 wide) clear the step edge; a full one (0.5) touched it and once landed on the high part.
+PX, PZ = -100, -100
+load.append(f'forceload add {PX - 16} {PZ - 16} {PX + 40} {PZ + 16}')
+for k, (block, parts) in enumerate([(f'oak_stairs[facing={f},half=bottom]', [(dx * 0.25, dz * 0.25, True), (-dx * 0.25, -dz * 0.25, False)])
+                                    for f, (dx, dz) in zip(CW, [(0, -1), (1, 0), (0, 1), (-1, 0)])]
+                                   + [('oak_stairs[facing=north,half=top]', [(0, 0.25, True), (0, -0.25, True)]),
+                                      ('oak_slab[type=bottom]', [(0, 0, False)]), ('oak_slab[type=top]', [(0, 0, True)])]):
+    x = PX + 3 * k
+    place.append(f'setblock {x} {Y} {PZ} minecraft:{block}')
+    for j, (ox, oz, high) in enumerate(parts):
+        tag = f'bsp{k}_{j}'
+        place.append(f'summon minecraft:armor_stand {x + 0.5 + ox} {Y + 1.5} {PZ + 0.5 + oz} {{Tags:["{tag}"],Invisible:1b,Small:1b}}')
+        # high: the half block itself is 0.75 below the feet; low: something else is (grass, or dirt once the
+        # half block's shade turns the grass under it to dirt on a random tick)
+        me, other = ('if', 'unless') if high else ('unless', 'if')
+        check.append(f'execute as @e[type=minecraft:armor_stand,tag={tag}] at @s {me} block ~ ~-0.75 ~ minecraft:{block.split("[")[0]} run scoreboard players add ok bs 1')
+        check.append(f'execute as @e[type=minecraft:armor_stand,tag={tag}] at @s {other} block ~ ~-0.75 ~ minecraft:{block.split("[")[0]} run say BSFAIL probe {block} {"high" if high else "low"} part')
+        check.append(f'data get entity @e[type=minecraft:armor_stand,tag={tag},limit=1] Pos')  # where it came to rest, in the log
+        expect += 1
 # forceloaded chunks load over the next ticks: the shell pauses at each #WAIT
 print('\n'.join(out + load)); print('#WAIT'); print('\n'.join(place)); print('#WAIT'); print('\n'.join(late)); print('#WAIT'); print('\n'.join(check + signs + scores + ['scoreboard players get ok bs', 'say BSDONE']))
 print(f'EXPECT {expect}', file=sys.stderr)

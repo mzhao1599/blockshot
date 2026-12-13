@@ -1,6 +1,5 @@
 // Minimal NBT writer (big-endian for Java, little-endian for Bedrock) + .litematic (Litematica) and .schem (Sponge v2) exporters.
-import { BLOCKS } from './core.js';
-import { javaName, javaProps } from './export-common.js';
+import { javaState, usedBlocks } from './export-common.js';
 
 const T = { byte: 1, short: 2, int: 3, long: 4, bytes: 7, str: 8, list: 9, comp: 10, ints: 11, longs: 12 };
 export const n = {
@@ -68,11 +67,18 @@ export async function gzip(bytes) {
 // Java 1.20.1. Newer games upgrade older data on load; older games reject newer data.
 export const DATA_VERSION = 3465;
 
+// Palette value per cell (0 = air, else 1 + slot in usedBlocks(m).states).
 function usedPalette(m) {
-  const ids = [...m.counts.keys()].sort((a, b) => a - b);
-  const map = new Map(ids.map((b, k) => [b, k + 1])); // 0 = air
-  return { ids, map };
+  const { states: ids, at } = usedBlocks(m), { grid, shape } = m, vals = new Uint32Array(grid.length);
+  for (let i = 0; i < grid.length; i++) if (grid[i] >= 0) vals[i] = at(grid[i], shape ? shape[i] : 0) + 1;
+  return { ids, vals };
 }
+// Java palette entry { Name, Properties? } for block b with shape s (structures, litematic).
+export const javaEntry = ([b, s]) => {
+  const st = javaState(b, s), v = { Name: n.str(st.name) }, p = Object.entries(st.props);
+  if (p.length) v.Properties = n.comp(Object.fromEntries(p.map(([k, x]) => [k, n.str(x)])));
+  return { v };
+};
 
 // Litematica: entries packed tightly and allowed to span two longs.
 // index = (y*sizeZ + z)*sizeX + x, bits = max(2, ceil(log2(paletteSize)))
@@ -90,10 +96,8 @@ export function packLitematica(values, paletteSize) {
 }
 
 export function litematic(m, name = 'Blockshot build') {
-  const { ids, map } = usedPalette(m);
+  const { ids, vals } = usedPalette(m);
   const vol = m.sx * m.sy * m.sz;
-  const vals = new Uint32Array(vol);
-  for (let i = 0; i < vol; i++) { const b = m.grid[i]; if (b >= 0) vals[i] = map.get(b); }
   const packed = packLitematica(vals, ids.length + 1);
   const xyz = (x, y, z) => n.comp({ x: n.int(x), y: n.int(y), z: n.int(z) });
   const now = Date.now();
@@ -109,12 +113,7 @@ export function litematic(m, name = 'Blockshot build') {
     Regions: n.comp({
       Main: n.comp({
         Position: xyz(0, 0, 0), Size: xyz(m.sx, m.sy, m.sz),
-        BlockStatePalette: n.list('comp', [{ v: { Name: n.str('minecraft:air') } },
-          ...ids.map(b => {
-            const v = { Name: n.str(javaName(BLOCKS[b])) }, p = Object.entries(javaProps(BLOCKS[b]));
-            if (p.length) v.Properties = n.comp(Object.fromEntries(p.map(([k, x]) => [k, n.str(x)])));
-            return { v };
-          })]),
+        BlockStatePalette: n.list('comp', [{ v: { Name: n.str('minecraft:air') } }, ...ids.map(javaEntry)]),
         BlockStates: n.longs([...packed]),
         TileEntities: n.list('comp', []), Entities: n.list('comp', []),
         PendingBlockTicks: n.list('comp', []), PendingFluidTicks: n.list('comp', []),
@@ -126,16 +125,16 @@ export function litematic(m, name = 'Blockshot build') {
 
 // Sponge schematic v2 (WorldEdit, FAWE, Axiom). index = (y*Length + z)*Width + x, varint block data.
 export function schem(m) {
-  const { ids, map } = usedPalette(m);
+  const { ids, vals } = usedPalette(m);
   const pal = { 'minecraft:air': n.int(0) };
-  ids.forEach(b => {
-    const p = Object.entries(javaProps(BLOCKS[b])).map(([k, x]) => `${k}=${x}`).join(',');
-    pal[javaName(BLOCKS[b]) + (p ? `[${p}]` : '')] = n.int(map.get(b));
+  ids.forEach((e, k) => {
+    const st = javaState(...e), p = Object.entries(st.props).map(([key, x]) => `${key}=${x}`).join(',');
+    pal[st.name + (p ? `[${p}]` : '')] = n.int(k + 1);
   });
   const vol = m.sx * m.sy * m.sz;
   const data = [];
   for (let i = 0; i < vol; i++) {
-    let v = m.grid[i] >= 0 ? map.get(m.grid[i]) : 0;
+    let v = vals[i];
     while (v >= 0x80) { data.push((v & 0x7f) | 0x80); v >>>= 7; }
     data.push(v);
   }
