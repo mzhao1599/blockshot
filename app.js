@@ -28,11 +28,10 @@ function drawMats() {
   $('mats').innerHTML = rows.map(([id, n, rgb]) => `<li><i style="background:rgb(${rgb})"></i><span>${esc(nice(id))}<small>${n >= 1728 ? (n / 1728).toFixed(1) + ' shulker boxes' : ''}</small></span><b>${n.toLocaleString()}<small>${stacks(n)}</small></b></li>`).join('');
   $('stats').textContent = `${m.sx} × ${m.sy} × ${m.sz} · ${m.total.toLocaleString()} blocks · ${rows.length} kinds`;
 }
-function stripes(g, x, y, w, color) { // diagonal hatch over one quarter cell
-  g.save(); g.beginPath(); g.rect(x, y, w, w); g.clip();
-  g.strokeStyle = color; g.lineWidth = Math.max(1, w / 5); g.beginPath();
-  for (let k = -w; k < w; k += w / 2) { g.moveTo(x + k, y + w); g.lineTo(x + k + w, y); }
-  g.stroke(); g.restore();
+function halfMark(g, x, y, w, top) { // a half-block quarter: lighter + dark slash = bottom half only, darker + light slash = top half only
+  g.fillStyle = top ? '#00000073' : '#ffffff8c'; g.fillRect(x, y, w, w);
+  g.strokeStyle = top ? '#fff' : '#000'; g.lineWidth = Math.max(1, w / 6);
+  g.beginPath(); g.moveTo(x, y + w); g.lineTo(x + w, y); g.stroke();
 }
 function drawLayer() {
   const m = S.m, y = Math.min(S.layer, m.sy) - 1;
@@ -50,7 +49,7 @@ function drawLayer() {
       const lo = OCC[s] >> q & 1, hi = OCC[s] >> (4 + q) & 1, qx = x * cell + (q & 1) * h, qz = z * cell + (q >> 1) * h;
       if (!lo && !hi) continue;
       g.fillStyle = `rgb(${BLOCKS[b].rgb})`; g.fillRect(qx, qz, h, h);
-      if (lo !== hi) stripes(g, qx, qz, h, lo ? '#ffffffb0' : '#000000a0');
+      if (lo !== hi) halfMark(g, qx, qz, h, !lo);
     }
     if (cell >= 6) { g.strokeStyle = '#0003'; g.strokeRect(x * cell + 0.5, z * cell + 0.5, cell - 1, cell - 1); }
   }
