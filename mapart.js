@@ -209,7 +209,7 @@ export const mapInfo = (m, { name = 'map art' } = {}) => {
       `Go to a flat open spot, stand inside the square you want${tx * ty > 1 ? ' for the top-left (north-west) map' : ''} and type /function blockshot:${slug}. It snaps to that square by itself.`,
       `Then hold an empty map anywhere inside ${tx * ty > 1 ? `each of the ${tx * ty} squares` : 'the square'} and use it. Stand near the middle, above the art.`,
       'Using the .litematic or .schem instead? Put the build\'s north-west corner at x = -64 + 128k, z = -65 + 128k (one row north of the square: that row sets the first row\'s shade).',
-      'Java Edition only. Bedrock maps draw some blocks in other colors (purples, lodestone, sculk, target and stripped acacia wood, checked on a Bedrock 1.26.70 server), and only the Java datapack snaps to the map grid, so the Bedrock downloads are off in this mode.',
+      'Java Edition only. Bedrock gives some blocks other map colors (8 of the 293, read from a Bedrock 1.26.70 server), and only the Java datapack snaps to the map grid, so the Bedrock downloads are off in this mode.',
     ],
   };
 };
