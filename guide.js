@@ -201,7 +201,7 @@ export function pack(units, pageW = PAGE_W, pageH = PAGE_H, gap = GAP) {
 const CSS = `
 *{box-sizing:border-box}
 body{margin:0;background:#8a8f98;font:3.1mm/1.25 system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.page{width:210mm;min-height:270mm;margin:8mm auto;padding:10mm;background:#fff;box-shadow:0 1mm 4mm #0006;overflow:hidden}
+.page{width:210mm;max-width:calc(100% - 4mm);min-height:270mm;margin:8mm auto;padding:10mm;background:#fff;box-shadow:0 1mm 4mm #0006;overflow:hidden}
 h1{font-size:9mm;margin:0 0 2mm}h2{font-size:5.5mm;margin:0 0 3mm}h2 small{font-size:3mm;font-weight:400;color:#555}
 .sub{color:#444;font-size:4mm;margin:0 0 6mm}
 .hero{display:flex;gap:4mm;margin:0 0 6mm}.hero figure{margin:0;flex:1;min-width:0}
@@ -219,7 +219,7 @@ tfoot td{font-weight:700;border-top:.4mm solid #222}
 .shelf{display:flex;gap:4mm;align-items:flex-start;margin-bottom:4mm}
 .unit{border:.25mm solid #888;padding:1mm 1.5mm 0;break-inside:avoid;overflow:hidden}
 .uh{height:6.5mm;font-size:3.3mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.unit.empty{height:11mm}.grid{display:block}.grid text{font:7px/1 ui-monospace,Menlo,Consolas,monospace;font-weight:700;text-anchor:middle;fill:#000;stroke:#fff;stroke-width:1.3;paint-order:stroke}
+.unit.empty{height:11mm}.grid{display:block}.grid text{font:7px/1 ui-monospace,Menlo,Consolas,monospace;font-weight:700;text-anchor:middle;fill:#000;stroke:#fff;stroke-width:1;paint-order:stroke}
 .grid text.ax{font:6px sans-serif;font-weight:400;text-anchor:start;stroke:none;fill:#000}.grid text.ax.r{text-anchor:end}
 .grid .thin{stroke:#0004;stroke-width:.5;fill:none}.grid .thick{stroke:#000;stroke-width:1.6;fill:none}
 .front{height:4.5mm;text-align:center;font-size:3mm;font-weight:700;letter-spacing:.3mm;border-top:.5mm solid #000;padding-top:.6mm;margin-left:0}
@@ -230,7 +230,7 @@ tfoot td{font-weight:700;border-top:.4mm solid #222}
 @media print{
 @page{margin:10mm}
 body{background:none}
-.page{width:auto;min-height:0;margin:0;padding:0;box-shadow:none;overflow:visible;break-after:page;page-break-after:always}
+.page{width:auto;max-width:none;min-height:0;margin:0;padding:0;box-shadow:none;overflow:visible;break-after:page;page-break-after:always}
 .page:last-child{break-after:auto;page-break-after:auto}
 .unit,tr{break-inside:avoid}
 }`;
@@ -273,7 +273,7 @@ export function openOverlay(html, doc = document) {
   wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#222;display:flex;flex-direction:column';
   const bar = doc.createElement('div');
   bar.style.cssText = 'display:flex;gap:10px;align-items:center;padding:8px 12px;background:#111;color:#eee;font:14px system-ui';
-  bar.innerHTML = '<b>Build guide</b><span style="flex:1;color:#aaa">Print, then choose "Save as PDF" as the printer. Paper size A4 or Letter both work.</span><button id="guide-print">Print / Save as PDF</button><button id="guide-close">Close</button>';
+  bar.innerHTML = '<b>Build guide</b><span style="flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#aaa">Print, then choose "Save as PDF" as the printer. Paper size A4 or Letter both work.</span><button id="guide-print">Print / Save as PDF</button><button id="guide-close">Close</button>';
   const fr = doc.createElement('iframe');
   fr.style.cssText = 'flex:1;border:0;background:#8a8f98';
   fr.srcdoc = html;
