@@ -3,7 +3,7 @@
 import json, re, sys
 W, cases = sys.argv[1], sys.argv[2:]
 log = open(f'{W}/log.txt').read()
-expect = {(c, s): int(n) for _, c, s, n in (l.split() for l in open(f'{W}/expect.txt'))}
+expect = {(c, s): int(n) for _, c, s, n in (l.split() for l in open(f'{W}/expect.txt') if l.startswith('EXPECT'))}
 # "scoreboard players list *" prints, per tracked name, "Showing 1 tracked objective(s) for <name>:" then "- bs: <n> (bs)"
 ok = {(m[1], m[2]): int(m[3]) for m in re.finditer(r'for ok:(\w+):(\w+):[^\n]*\n- bs: (-?\d+)', log)}
 fails = sorted(set(re.findall(r'F:(\w+):(\w+):(-?\d+),(-?\d+),(-?\d+)', log)))
@@ -13,7 +13,7 @@ lines = log.splitlines()
 tfb = [l for l in lines if re.search(r'The block at .* \(expected: (?!Barrier\))|did not match the expected|Syntax error|nknown block', l)]
 names = re.findall(r'The block at \S+ is (.*?) \(expected: Barrier\)', log)  # what really sits there
 errs = [l for l in lines if re.search(r'\b(ERROR|WARN)\b', l) and not re.search(
-    r'No targets matched|[Tt]elemetry|did not match|The block at|Block State|Content logging', l)]
+    r'BSSIGN|No targets matched|[Tt]elemetry|did not match|The block at|Block State|Content logging', l)]
 
 print(f'packs on the world stack: {len(packs)} (want {len(cases) + 1})')
 allpass = len(packs) == len(cases) + 1 and len(ok) > 0
@@ -33,5 +33,13 @@ if 'palette' in cases:
 for title, rows in ((f'palette /testforblock mismatches ({len(tfb)}):', tfb[:40]), ('server errors/warnings:', errs[:20])):
     if rows: allpass = False; print(title)
     for r in rows: print('  ', r[:200])
+# w11-museum: sign text read back in game by the check pack's script ("BSSIGN x y z <block> <json text>")
+want = [l.rstrip('\n').split(' ', 4) for l in open(f'{W}/expect.txt', encoding='utf-8') if l.startswith('SIGN')]
+if want:
+    got = {m.group(1, 2, 3): (m[4], m[5]) for m in re.finditer(r'BSSIGN (-?\d+) (-?\d+) (-?\d+) (\S+) (.*)', log)}
+    bad = [(x, y, z, got.get((x, y, z))) for _, x, y, z, lines in want
+           if got.get((x, y, z), ('', 'null'))[0] != 'minecraft:standing_sign' or json.loads(got[(x, y, z)][1] or 'null') != '\n'.join(json.loads(lines))]
+    print(f'signs read back in game: {len(want) - len(bad)} of {len(want)}' + (f'  e.g. {bad[:3]}' if bad else ''))
+    allpass &= not bad
 print('GAME PASS' if allpass else 'GAME FAIL')
 sys.exit(0 if allpass else 1)
