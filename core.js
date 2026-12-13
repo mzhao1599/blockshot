@@ -5,11 +5,14 @@
 import { BLOCKS, available } from './palette.js';
 export { BLOCKS, available };
 
+// Blocks that change by themselves once placed (dirt turns to grass in light; Bedrock test 2026-12-13).
+const UNSTABLE = new Set(['dirt']);
+const ok = b => available(b) && !UNSTABLE.has(b.id);
 export const PALETTES = {
   // Each preset only offers blocks that exist in the default target version (see available()).
-  cheap: { label: 'Cheap survival blocks', ok: b => b.tag === 'c' && b.noise <= 0.1 && available(b) },
-  all: { label: 'Every block', ok: b => available(b) },
-  colors: { label: 'Concrete + wool only', ok: b => /_(concrete|wool)$/.test(b.id) && b.noise <= 0.1 && available(b) },
+  cheap: { label: 'Cheap survival blocks', ok: b => b.tag === 'c' && b.noise <= 0.1 && ok(b) },
+  all: { label: 'Every block', ok },
+  colors: { label: 'Concrete + wool only', ok: b => /_(concrete|wool)$/.test(b.id) && b.noise <= 0.1 && ok(b) },
 };
 
 const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
