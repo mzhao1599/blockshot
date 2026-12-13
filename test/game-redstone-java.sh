@@ -41,6 +41,7 @@ view-distance=3
 simulation-distance=3
 max-players=1
 sync-chunk-writes=false
+pause-when-empty-seconds=0
 EOF
 
 mkfifo "$W/in"
@@ -64,6 +65,7 @@ sleep 5
 # feed commands; "#WAIT n" pauses n seconds (chunks loading, the song playing)
 while IFS= read -r line; do
   case "$line" in '#WAIT '*) sleep "${line#\#WAIT }" ;; '#'*) ;; *) printf '%s\n' "$line" >&3 ;; esac
+  grep -q "pausing" "$W/log.txt" && { echo "server paused itself (no players): ticks stopped"; exit 1; }
 done < "$W/cmds.txt"
 wait_for 'BSDONE' 900
 sleep 2
