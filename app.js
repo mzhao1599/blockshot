@@ -54,7 +54,7 @@ function pixels(W, H) {
 const worker = new Worker(new URL('./pipeline.worker.js', import.meta.url), { type: 'module' });
 let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0;
 function rebuild() {
-  if (!S.img) return;
+  if (!S.img || live.on) return; // live mirror owns the view while on (live.js)
   if (inFlight) { dirty = true; return; }
   dirty = false;
   const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
@@ -70,7 +70,7 @@ worker.onmessage = ({ data: r }) => {
   if (r.id !== inFlight) return;
   inFlight = 0;
   if (r.error) console.error(r.error);
-  else if (r.id >= validFrom && !live.on) { // live mirror owns the view while on (live.js)
+  else if (r.id >= validFrom && !live.on) { // a reply in flight when live started is dropped
     const t0 = performance.now();
     const wasTop = !S.m || S.layer >= S.m.sy;
     S.m = r.model;
@@ -191,4 +191,3 @@ import('./live.js').then(L => L.mountLive({ slot: $('slot-input'), view, useImag
 
 labels();
 useImage(starter());
-

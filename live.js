@@ -24,7 +24,7 @@ const css = `
 #live-btns{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);display:flex;gap:10px}
 #live-btns button{width:auto;padding:0 22px;min-height:48px;font-weight:700;cursor:pointer}
 #live-count{position:absolute;inset:0;display:grid;place-items:center;font:700 140px/1 'Pixelify Sans',Inter,sans-serif;color:#fff;text-shadow:0 6px 0 #0007;pointer-events:none}
-#live-flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .5s}
+#live-flash{position:absolute;inset:0;background:#fff;pointer-events:none;transition:opacity .5s}
 @keyframes live-blink{50%{opacity:0}}
 @media(prefers-reduced-motion:reduce){#live-tag i{animation:none}#live-flash{transition:none}}`;
 
@@ -72,7 +72,7 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     // overlay on the 3D view
     const host = view.renderer.domElement.parentElement;
     const ui = r.ui = document.createElement('div'); ui.id = 'live-ui';
-    ui.innerHTML = `<div id="live-tag"><i></i>LIVE <span id="live-fps">…</span></div><div id="live-btns"><button class="go" id="live-freeze">Freeze</button><button id="live-stop">Stop</button></div><div id="live-flash"></div>`;
+    ui.innerHTML = `<div id="live-tag"><i></i>LIVE <span id="live-fps">…</span></div><div id="live-btns"><button class="go" id="live-freeze">Freeze</button><button id="live-stop">Stop</button></div>`;
     ui.append(video);
     host.append(ui);
     ui.querySelector('#live-freeze').onclick = () => freeze();
@@ -94,14 +94,14 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
   // because both stop firing when the browser stops painting the tab (seen in a background test tab)
   function loop(r) {
     const v = r.video, rvfc = !!v.requestVideoFrameCallback;
+    r.cancel = () => { if (rvfc) v.cancelVideoFrameCallback(r.cb); else cancelAnimationFrame(r.cb); clearTimeout(r.timer); };
     const next = () => {
       if (r.stopped) return;
       r.cb = rvfc ? v.requestVideoFrameCallback(tick) : requestAnimationFrame(tick);
       r.timer = setTimeout(tick, 150);
     };
     const tick = () => {
-      if (rvfc) v.cancelVideoFrameCallback(r.cb); else cancelAnimationFrame(r.cb);
-      clearTimeout(r.timer);
+      r.cancel();
       stats.frames++;
       if (r.depthBusy) stats.dropped++;
       else { r.depthBusy = true; r.depthP = frame(r).catch(e => console.error('live frame', e)).finally(() => { r.depthBusy = false; }); }
@@ -152,7 +152,8 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
       } catch { r.direct = 'off'; }
     }
     if (r.Tensor && pipe.model && r.direct !== 'off') {
-      const px = g.getImageData(0, 0, w, h).data, n = w * h, f = new Float32Array(3 * n);
+      const px = g.getImageData(0, 0, w, h).data, n = w * h;
+      const f = r.f?.length === 3 * n ? r.f : (r.f = new Float32Array(3 * n)); // reused while the size holds
       for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) f[k * n + i] = (px[i * 4 + k] / 255 - MEAN[k]) / STD[k];
       const input = new r.Tensor('float32', f, [1, 3, h, w]);
       try {
@@ -200,7 +201,8 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
       const now = performance.now(); r.times.push(now);
       while (r.times[0] < now - 1000) r.times.shift();
       stats.fps = r.times.length;
-      const el = document.getElementById('live-fps'); if (el) el.textContent = `· ${stats.fps} fps`;
+      const t = `· ${stats.fps} fps`, el = r.fpsEl ||= r.ui.querySelector('#live-fps');
+      if (el.textContent !== t) el.textContent = t;
     }
     if (r.pending) { const j = r.pending; r.pending = null; send(r, j); }
   }
@@ -216,20 +218,26 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     const v = r.video, c = document.createElement('canvas');
     c.width = v.videoWidth; c.height = v.videoHeight;
     const g = c.getContext('2d'); g.setTransform(-1, 0, 0, 1, c.width, 0); g.drawImage(v, 0, 0);
-    const flash = ui.querySelector('#live-flash'); flash.style.transition = 'none'; flash.style.opacity = 1;
+    const flash = document.createElement('div'); flash.id = 'live-flash'; ui.parentElement.append(flash); // outlives the overlay
     const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
     c.width = c.height = 0;
-    await stop(true); // wait for the in-flight frame so live depth never overlaps the full-quality run
+    await teardown(r); // waits for the in-flight frame so live depth never overlaps the full-quality run
+    requestAnimationFrame(() => { flash.style.opacity = 0; }); setTimeout(() => flash.remove(), 600);
     const cut = document.getElementById('c'); // keep the background cut the live view used
     if (cut && +cut.value === 0) { cut.value = LIVE_CUT * 100; cut.dispatchEvent(new Event('input')); }
     useImage(URL.createObjectURL(blob));
   }
 
-  async function stop(frozen = false) {
-    const r = run; if (!r) return;
+  // Stop button: release everything and go back to the photo build
+  async function stop() {
+    if (!run) return;
+    await teardown(run);
+    status('Camera off. Back to your photo.'); rebuild();
+  }
+
+  async function teardown(r) {
     r.stopped = true; run = null;
-    if (r.cb != null) { if (r.video.cancelVideoFrameCallback) r.video.cancelVideoFrameCallback(r.cb); else cancelAnimationFrame(r.cb); }
-    clearTimeout(r.timer);
+    r.cancel?.();
     for (const t of r.stream.getTracks()) t.stop();
     r.stream.stopTest?.();
     r.video.pause(); r.video.srcObject = null;
@@ -237,12 +245,11 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     r.worker?.terminate();
     if (r.c) r.c.width = r.c.height = 0;
     if (r.s) r.s.width = r.s.height = 0;
-    if (r.ui) { const f = r.ui.querySelector('#live-flash'); if (frozen && f) { f.style.transition = ''; requestAnimationFrame(() => { f.style.opacity = 0; }); setTimeout(() => r.ui.remove(), 600); } else r.ui.remove(); }
+    r.ui?.remove();
     for (const b of document.querySelectorAll('#slot-export button')) b.disabled = false;
     live.on = false;
     btn.textContent = 'Live mirror: use your camera'; btn.disabled = false;
     view.resetFraming();
-    if (!frozen) { status('Camera off. Back to your photo.'); rebuild(); }
   }
 
   return { start, stop, freeze, stats, tune, gpu: () => ({ ...view.renderer.info.memory }), get running() { return !!run; } };
