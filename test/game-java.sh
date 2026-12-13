@@ -75,13 +75,16 @@ echo "checks: ok=$OK expected=$EXPECT failures=$BAD"
 grep 'BSFAIL' "$W/log.txt" | head -10 || true
 # w11-museum: every sign's text, read back with /data get block (quotes may print escaped, so drop backslashes)
 SIGNS=ok; grep -q '^SIGN' "$W/expect.txt" && SIGNS=$("$PY" - "$W" <<'PYEOF'
-import json, sys
+import json, re, sys
 W = sys.argv[1]; log = open(f'{W}/log.txt', encoding='utf-8').read().replace('\\', '')
 want = [l.split(' ', 4) for l in open(f'{W}/expect.txt', encoding='utf-8') if l.startswith('SIGN')]
+ver = re.search(r'server version (\S+)', log)[1]
+# up to 1.21.4 sign lines are JSON text; newer games must have upgraded them to plain text (no {"text": left)
+legacy = ver.startswith('1.20') or ver in ('1.21', '1.21.1', '1.21.2', '1.21.3', '1.21.4')
 bad = []
 for _, x, y, z, lines in want:
     row = next((r for r in log.splitlines() if f'{x}, {y}, {z} has the following block data' in r), '')
-    if not row or not all(t in row for t in json.loads(lines) if t): bad.append((x, y, z, lines.strip(), row[-160:]))
+    if not row or not all(t in row for t in json.loads(lines) if t) or (not legacy and '"text"' in row): bad.append((x, y, z, lines.strip(), row[-160:]))
 print(f'signs read back: {len(want) - len(bad)} of {len(want)}', file=sys.stderr)
 for b in bad[:5]: print('  SIGNFAIL', b, file=sys.stderr)
 print('ok' if not bad else 'bad')

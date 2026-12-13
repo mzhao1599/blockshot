@@ -32,6 +32,20 @@ json.dump({'format_version': 2,
            'modules': [{'type': 'data', 'uuid': '6b1f2a52-9d8e-4b4f-8f0e-3c1d6a7b0002', 'version': [1, 0, 0]}]},
           open(f'{pack}/manifest.json', 'w'), indent=2)
 
+if any('signs' in json.load(open(f'{d}/{c}.json')) for c in cases):  # w11-museum: a script that prints a sign's text
+    man = json.load(open(f'{pack}/manifest.json'))
+    man['modules'].append({'type': 'script', 'language': 'javascript', 'uuid': '6b1f2a52-9d8e-4b4f-8f0e-3c1d6a7b0003', 'version': [1, 0, 0], 'entry': 'scripts/main.js'})
+    man['dependencies'] = [{'module_name': '@minecraft/server', 'version': '2.0.0'}]
+    json.dump(man, open(f'{pack}/manifest.json', 'w'), indent=2)
+    os.makedirs(f'{pack}/scripts', exist_ok=True)
+    open(f'{pack}/scripts/main.js', 'w').write('''import { system, world } from '@minecraft/server';
+system.afterEvents.scriptEventReceive.subscribe(e => {
+  if (e.id !== 'bs:sign') return;
+  const [x, y, z] = e.message.split(' ').map(Number), b = world.getDimension('overworld').getBlock({ x, y, z });
+  const s = b?.getComponent('minecraft:sign');
+  console.warn(`BSSIGN ${x} ${y} ${z} ${b?.typeId} ${JSON.stringify(s ? s.getText() : null)}`);
+});
+''')
 out = ['scoreboard objectives add bs dummy', 'gamerule maxcommandchainlength 1000000', 'gamerule domobspawning false',
        'gamerule randomtickspeed 0']  # else grass spreads onto the palette row's dirt within a minute (real game behavior)
 for ci, case in enumerate(cases):
@@ -50,6 +64,8 @@ for ci, case in enumerate(cases):
             fwd, lat = GAP + (sz - 1 - z), x - sx // 2
             if bp.get('pillar_axis') in ('x', 'z') and fc in 'ew':  # a log on its side turns with the build
                 bp = {**bp, 'pillar_axis': {'x': 'z', 'z': 'x'}[bp['pillar_axis']]}
+            if 'ground_sign_direction' in bp:  # w11-museum: a standing sign turns with the build
+                bp = {**bp, 'ground_sign_direction': (bp['ground_sign_direction'] + {'n': 0, 's': 8, 'e': 4, 'w': 12}[fc]) % 16}
             if spot == 'mcs': want[(X + x, Y + y, Z + z)] = bn + states(bp); continue  # lower corner, no turn
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = bn + states(bp)
         xs = [p[0] for p in want] + [X]; zs = [p[2] for p in want] + [Z]
@@ -81,6 +97,10 @@ for ci, case in enumerate(cases):
             open(f'{pack}/functions/bscheck/{fn}.mcfunction', 'w').write('\n'.join(lines[k:k + LINES_PER_FILE]) + '\n')
             check.append(f'function bscheck/{fn}')
         check.append(f'scoreboard players add "ok:{case}:{spot}" bs 0')
+        for x, y, z, title, slines in exp.get('signs', []):  # w11-museum: the check pack's script reads the sign text
+            fwd, lat = GAP + (sz - 1 - z), x - sx // 2; p = (X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)
+            check.append(f'scriptevent bs:sign {p[0]} {p[1]} {p[2]}')
+            print(f'SIGN {p[0]} {p[1]} {p[2]} ' + json.dumps(slines), file=sys.stderr)
         if case == 'palette' and spot == 'console':
             check += [f'testforblock {x} {y} {z} {name}' for (x, y, z), name in want.items()]
             # test against a block that is surely wrong, so the log names what really sits there ("is Andesite")
