@@ -157,7 +157,8 @@ export async function exportMuseumDatapack(items) {
   // ticks, up to 20 s) runs as that marker until every chunk is loaded, then places, un-forceloads and reports.
   const call = (fc, step) => `blockshot:${slug}/${fc}${step}`, javaFns = {};
   for (const fc of Object.keys(FACINGS)) {
-    const [x0, z0, x1, z1] = footprint(L, fc), area = `~${x0} ~${z0} ~${x1} ~${z1}`, tag = `bs_${slug}_${fc}`, probes = [];
+    // /place checks the chunks of the template's UNturned box (corner + size), so the area reaches one tile further +x/+z
+    const [x0, z0, fx1, fz1] = footprint(L, fc), x1 = fx1 + JAVA_TILE[0], z1 = fz1 + JAVA_TILE[2], area = `~${x0} ~${z0} ~${x1} ~${z1}`, tag = `bs_${slug}_${fc}`, probes = [];
     for (let x = x0; ; x = Math.min(x + 16, x1)) { for (let z = z0; ; z = Math.min(z + 16, z1)) { probes.push(`execute unless loaded ~${x} ~ ~${z} run tag @s remove bs_ready`); if (z === z1) break; } if (x === x1) break; }
     const end = `forceload remove ${area}\nscoreboard players add ${slug}_placed ${OBJ} 1\nexecute if entity @s[tag=bs_fail] run scoreboard players add ${slug}_failed ${OBJ} 1\n` +
       `execute if entity @s[tag=bs_fail] run tellraw @a[distance=..300] {"text":"Part of the Blockshot museum could not be placed (that area did not load). Stand closer to where it goes and run it again.","color":"red"}\n` +
