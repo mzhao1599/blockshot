@@ -41,6 +41,7 @@ const cases = {
   halves: [halves(), { name: 'halves' }],                          // every slab/stair kind, facing, half and corner
   shaped: [shapedStatue(), { name: 'shaped statue' }],             // a hollow statue smoothed by shapeModel, > 48 wide
   picked: [picked(), { name: 'picked' }],                          // w5b-infra: the app's path for TARGET
+  picked_relief: [picked(true), { name: 'picked relief' }],        // w5b-infra: the same in relief mode
 };
 function counted(m) { const counts = new Map(); let total = 0; for (const b of m.grid) if (b >= 0) { counts.set(b, (counts.get(b) || 0) + 1); total++; } return Object.assign(m, { counts, total }); }
 // Every family with half blocks, once each: a row of lone stairs (4 facings x 2 halves) and both slabs; then, in
@@ -89,7 +90,7 @@ function shapedStatue() {
 }
 // w5b-infra: a build made the app's way for the picked game: a hue sweep matched to the 'colors' preset narrowed to
 // TARGET (paletteFor, as the worker does), statue body, smoothed for TARGET. On Java 26 it gets concrete/wool slabs.
-function picked() {
+function picked(relief = false) {
   const w = 56, h = 40, rgba = new Uint8ClampedArray(w * h * 4), mask = new Uint8Array(w * h);
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
     const p = v * w + u, a = 2 * Math.PI * u / w, l = 0.35 + 0.5 * v / h;
@@ -97,7 +98,9 @@ function picked() {
     rgba[p * 4 + 3] = 255; mask[p] = (u - 28) ** 2 / 729 + (v - 22) ** 2 / 324 < 1 ? 1 : 0;
   }
   const pal = paletteFor('colors', T || 'java-26'), blocks = matchBlocks(rgba, mask, w, h, pal, 0);
-  const m = voxelizeStatue({ blocks, dark: blocks, depth: null, mask, shape: inflate(mask, w, h), w, h, scale: 1, solid: false });
+  const m = relief // relief: the default first screen; depth = a dome over the mask
+    ? voxelize({ blocks, depth: Float32Array.from(mask, (k, p) => k ? 1 - Math.hypot((p % w - 28) / 28, ((p / w | 0) - 22) / 18) : 0), alpha: mask.map(k => k * 255), w, h, maxDepth: 8, cutoff: 0, solid: false })
+    : voxelizeStatue({ blocks, dark: blocks, depth: null, mask, shape: inflate(mask, w, h), w, h, scale: 1, solid: false });
   return shapeModel(m, { palette: pal, version: T || 'java-26' });
 }
 // a 1-high, 1-deep row of the given blocks, x = position in the list
