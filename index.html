@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blockshot: turn a photo into a Minecraft build</title>
-<meta name="description" content="Drop a photo and get a 3D Minecraft statue, wall relief, mural or map art. Place it in your Java or Bedrock world with one command, no mods. Songs become note-block machines too. Free; runs in your browser, nothing is uploaded.">
-<meta name="claude:search" content="Blockshot turns any photo into a 3D Minecraft build in the browser: a depth AI and a cutout AI make a free-standing statue, relief, mural, floor mosaic or map art with slabs and stairs. One click gives a Java datapack or a Bedrock .mcpack that places the build with one command, no mods, plus .litematic, .schem, a shopping list and a printable layer guide. It also turns a song (MIDI or audio) into a redstone note-block machine.">
+<meta name="description" content="Drop a photo and get a 3D Minecraft statue, wall relief, mural or map art. Place it in your Java or Bedrock world with one command, no mods. Free; runs in your browser, nothing is uploaded.">
+<meta name="claude:search" content="Blockshot turns any photo into a 3D Minecraft build in the browser: a depth AI and a cutout AI make a free-standing statue, relief, mural, floor mosaic or map art with slabs and stairs. One click gives a Java datapack or a Bedrock .mcpack that places the build with one command, no mods, plus .litematic, .schem, a shopping list and a printable layer guide.">
 <!-- Social card. Crawlers don't run JS, so the address is written here as well as in config.js (SITE_URL);
      test/meta.mjs fails if the two differ. og.png is made by `node test/browser.mjs og <url> og.png` from a real build render. -->
 <meta property="og:type" content="website">
@@ -42,17 +42,13 @@ h1{font:700 clamp(24px,6.4vw,46px)/1.05 'Pixelify Sans',Inter,sans-serif;margin:
 header .sub{margin:4px 0 0;font-size:14px;line-height:1.4;max-width:62ch}
 @media(max-width:820px){header .long{display:none}}
 @media(min-width:821px){header .wrap{padding-block:14px 16px}h1{font-size:40px}header .sub{font-size:16px}}
-/* app: stage (switch, 3D view, examples, actions) + panel; phones stack them, stage first */
+/* app: stage (3D view, examples, actions) + panel; phones stack them, stage first */
 main.app{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-block:12px 24px}
 @media(min-width:821px){main.app{grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px;padding-block:16px 24px}}
 .stage{display:flex;flex-direction:column;gap:8px}
 aside{display:flex;flex-direction:column;gap:14px}
-.switch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:4px;background:var(--card);border:1px solid var(--edge);border-radius:12px}
-.switch input,.chips input{position:absolute;opacity:0;pointer-events:none}
-.switch span{display:block;text-align:center;font-weight:600;padding:8px 4px;border-radius:9px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
-@media(max-width:400px){.switch span{font-size:14px}}
-.switch input:checked+span{background:var(--ink);color:var(--bg)}
-.switch input:focus-visible+span,.chips input:focus-visible+span,.modes input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
+.chips input{position:absolute;opacity:0;pointer-events:none}
+.chips input:focus-visible+span,.modes input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
 #view{position:relative;background:var(--sky);border-radius:12px;overflow:hidden;height:min(42vh,400px);min-height:280px}
 @media(min-width:821px){#view{height:clamp(340px,calc(100vh - 440px),600px);min-height:0}}
 #view canvas{display:block;width:100%;height:100%;touch-action:none}
@@ -73,7 +69,7 @@ button.big{font-size:18px}
 .drop img:not([src]){display:none}
 label{display:block;font-size:14px;font-weight:600}
 label span{float:right;font-weight:400;color:var(--mute)}
-.switch span,.chips span,.modes span{float:none}
+.chips span,.modes span{float:none}
 /* controls first (a size or mode tap lands next to the view on phones); the other ways in after them */
 #photoPanel #drop,#photoPanel #liveBtn{order:2}#photoPanel #fine{order:3}
 #liveBtn{background:var(--card);border-color:var(--edge);color:var(--ink)} /* one orange action per screen: the live mirror is a second way in */
@@ -104,13 +100,13 @@ dialog#sheet::backdrop{background:#0009}
 .sheet-head h2{flex:1;margin:0;font-size:22px}
 .sheet-head button{width:44px;padding:0;flex:none;font-size:20px}
 .sheet-body{display:flex;flex-direction:column;gap:12px;padding:14px 16px 20px}
-#sheetGame,#sheetShare,#sheetSong{display:flex;flex-direction:column;gap:10px}
-#sheet[data-show=game] #sheetShare,#sheet[data-show=share] #sheetGame,#sheet:not([data-show=song]) #sheetSong,#sheet[data-show=song] #sheetGame,#sheet[data-show=song] #sheetShare{display:none}
+#sheetGame,#sheetShare{display:flex;flex-direction:column;gap:10px}
+#sheet[data-show=game] #sheetShare,#sheet[data-show=share] #sheetGame{display:none}
 #sheet .ig-h{display:none}
 #sheet .ig-steps code{display:block;white-space:nowrap;overflow-x:auto;word-break:normal;padding:4px 6px;margin-top:4px}
 /* one orange action per state: while an example is on show it is "Your own photo", after that "Get it into Minecraft" */
-body.on-example:not(.song) #getIt{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-body.on-example:not(.song) .gal-row .own{background:var(--acc);color:var(--acc-ink)}
+body.on-example #getIt{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+body.on-example .gal-row .own{background:var(--acc);color:var(--acc-ink)}
 #sheet .minor{font-size:14px;font-weight:600;color:var(--mute);margin:6px 0 -4px;border-top:1px solid var(--line);padding-top:12px}
 #sheet #dlGuide{background:var(--card);border-color:var(--edge);color:var(--ink)}
 /* below: shopping list, layer guide, how it works */
@@ -135,7 +131,6 @@ h2{font:700 24px/1.1 'Pixelify Sans',Inter,sans-serif;margin:0 0 10px}
 #how .big-n{font:700 22px/1.2 'Pixelify Sans',Inter,sans-serif}
 [id^=slot-]{display:contents}
 [hidden]{display:none!important}
-body.song .for-photo,body:not(.song) .for-song{display:none} /* the header follows the top switch */
 footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center}
 /* W16: sections below the first screen skip layout and paint until scrolled near (phones: the panel is below the 3D view) */
 /* placeholder heights = the measured ones (bulldog), so the page height barely changes when they render */
@@ -147,22 +142,15 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 <body>
 <header><div class="wrap">
   <p class="brand"><i aria-hidden="true"></i>Blockshot</p>
-  <h1 class="for-photo">Your photo, built in Minecraft</h1>
-  <h1 class="for-song">Your song, played by note blocks</h1>
-  <p class="sub for-song">Pick a song, hear it, and place a redstone machine in your world with one command. Press its button and it plays. Java or Bedrock, no mods, free.</p>
-  <p class="sub for-photo">Drop a photo, get a 3D block statue, place it in your world with one command. Java or Bedrock, no mods, free.<span class="long"> Your photo never leaves your device.</span></p>
+  <h1>Your photo, built in Minecraft</h1>
+  <p class="sub">Drop a photo, get a 3D block statue, place it in your world with one command. Java or Bedrock, no mods, free.<span class="long"> Your photo never leaves your device.</span></p>
 </div></header>
 <main class="wrap app">
   <div class="stage">
-    <div class="switch" role="radiogroup" aria-label="What do you want to make?">
-      <label><input type="radio" name="topMode" value="photo" checked><span>Photo → build</span></label>
-      <label><input type="radio" name="topMode" value="song"><span>Song → note blocks</span></label>
-    </div>
     <div id="view" role="region" aria-label="3D view of the build. Drag to spin it."><div id="stats"></div><div id="hint">drag to spin · scroll to zoom</div></div>
     <div class="actions" id="actions">
       <button class="go big" id="getIt" aria-haspopup="dialog"><span aria-hidden="true">⛏</span> Get it into Minecraft</button>
       <button id="shareBtn" aria-haspopup="dialog">Share video</button>
-      <button id="hearBtn" hidden>▶ Hear it</button>
     </div>
     <div id="status" role="status" aria-live="polite">Loading…</div>
     <div class="bar"><i id="prog"></i></div>
@@ -197,8 +185,6 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
       </div></details>
       </div>
     </div>
-    <!-- w13-redstone: "Song -> note blocks" controls; song-ui.js renders into it (shown in song mode) -->
-    <div id="songPanel" hidden><div id="slot-song"></div></div>
   </aside>
 </main>
 <dialog id="sheet" aria-labelledby="sheetH">
@@ -211,7 +197,6 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
       </div>
     </div>
     <div id="sheetShare"><div id="slot-share"></div></div>
-    <div id="sheetSong"></div>
   </div>
 </dialog>
 <div id="slot-below">
@@ -224,7 +209,6 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
     <small style="color:var(--mute)">Seen from above. Bottom of the picture is the front (south) side. A lighter quarter with a dark slash is a bottom half (a slab, or a stair's low step); darker with a light slash, a top half.</small>
   </div>
 </section>
-<section class="wrap" id="songBelow" hidden></section>
 </div>
 <section class="wrap" id="how" aria-labelledby="howH">
   <h2 id="howH">How it works</h2>
@@ -239,7 +223,6 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
       <li>Bedrock Dedicated Server 1.26.70.3, our test builds: <b>304,897 of 304,897</b> blocks in the right place, every one of 293 block types accepted.</li>
       <li>Java 26.3 server, our test builds: <b>175,092 of 175,092</b> blocks right (and 174,492 of 174,492 on Java 1.20.1).</li>
       <li>Map art: the game drew 6 maps from our builds, <b>0 of 16,384</b> pixels different on each (Java).</li>
-      <li>Song machines: the real button pressed in game, every note played on the right tick, Java 26.3 and Bedrock.</li>
     </ul>
     <small class="hint">.litematic and .schem files are checked with independent readers, not in the game.</small>
   </div>
@@ -249,10 +232,10 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 // Versioned module URLs (MODULES.md): bump VERSION on every deploy. Every module in MODULES loads as
 // name.js?v=VERSION through the import map below (the worker reads it from its own URL), so a page
 // never mixes files from two deploys. A module missing from MODULES loads unversioned: test/versions.mjs checks.
-const VERSION = '2026-12-13.11';
+const VERSION = '2026-12-13.12';
 const MODULES = ['app', 'core', 'palette', 'mesh', 'nbt', 'zip', 'export-common', 'export-java', 'export-bedrock', 'ingame', 'lock',
   'view3d', 'depth', 'cutout', 'live', 'gallery', 'guide', 'share', 'config',
-  'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'song', 'song-ui', 'redstone', 'export-redstone', 'gamever', 'save'];
+  'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'gamever', 'save'];
 // Safety net: an uncaught error shows a plain message in #status instead of a page stuck on "Loading…".
 function oops(err) {
   console.error('blockshot:', err);
