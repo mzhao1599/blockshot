@@ -60,7 +60,10 @@ for ci, case in enumerate(cases):
     if museum:
         out += ['scoreboard objectives add bs_museum dummy', f'scoreboard players set {slug}_placed bs_museum 0', f'scoreboard players set {slug}_failed bs_museum 0']
         print(f'MUSEUM {slug} 5', file=sys.stderr)
-    for si, spot in enumerate(SPOTS):
+    # (museum: the console spot faces north like spot n and shares its stand name, so it goes last; its deferred
+    # placement fires on the next command, which is the harness's own clean-up below)
+    for spot in (['n', 's', 'e', 'w', 'console'] if museum else SPOTS):
+        si = SPOTS.index(spot)
         if spot == 'mcs' and case not in MCS: continue
         X, Z = si * 300, ci * 300 + (5000 if museum else 0)
         fc = 'n' if spot == 'console' else spot
