@@ -189,6 +189,7 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
         maxDepth: Math.max(2, Math.min(16, Math.round(d / 2))), // shallow: half the depth slider, at most 16
         cut: cut || LIVE_CUT,                                     // drop the far background unless the slider says otherwise
         solid: !!ctl('solid')?.checked,
+        target: ctl('mcver')?.value, // w5b-infra: the visitor's game (gamever.js)
       },
     }, [job.rgba.buffer]);
   }

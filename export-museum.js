@@ -6,8 +6,8 @@
 import { BLOCKS } from './core.js';
 import { n, encode, gzip, DATA_VERSION } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, GAP, worldOf, tiles, usedBlocks, buildSlug, dispatcher } from './export-common.js';
-import { structureNbt, JAVA_TILE } from './export-java.js';
+import { FACINGS, GAP, worldOf, tiles, usedBlocks, buildSlug, dispatcher, modelNeeds, JAVA_ONLY_NOTE } from './export-common.js';
+import { structureNbt, JAVA_TILE, packMeta } from './export-java.js';
 import { facingModel, mcstructureBytes, BEDROCK_TILE, BEDROCK_BLOCK_VERSION } from './export-bedrock.js';
 
 export const MUSEUM_MAX_ITEMS = 12;
@@ -19,7 +19,6 @@ export const GAP_X = 3, AISLE = 4; // between pedestals in a row; between rows
 const STONE = 'polished_andesite';
 const SIGN_DIR = { n: 0, s: 8, e: 4, w: 12 }; // sign rotation that faces a player looking this way (0 = text faces south)
 const ROT = { n: 'none', s: '180', e: 'clockwise_90', w: 'counterclockwise_90' }; // same as export-java.js
-const PACK_MIN = 15, PACK_MAX = 129; // same as export-java.js
 
 // Sign text: up to 3 lines of at most 14 characters (fits the sign at its default font), word wrapped.
 export function signLines(title) {
@@ -173,12 +172,7 @@ export async function exportMuseumDatapack(items) {
     javaFns[fc + '_place'] = fns[fc].join('\n') + `\nfunction ${call(fc, '_end')}\n`;
     javaFns[fc + '_end'] = end;
   }
-  const mcmeta = { pack: {
-    description: `Blockshot museum (${items.length} builds) - run /function blockshot:${slug}`,
-    pack_format: PACK_MIN, supported_formats: { min_inclusive: PACK_MIN, max_inclusive: PACK_MAX },
-    min_format: PACK_MIN, max_format: PACK_MAX,
-  } };
-  files.push({ name: 'pack.mcmeta', data: JSON.stringify(mcmeta, null, 2) });
+  files.push({ name: 'pack.mcmeta', data: packMeta(`Blockshot museum (${items.length} builds) - run /function blockshot:${slug}`, museumNeeds(items).pack) });
   for (const [fn, st] of [['functions', 'structures'], ['function', 'structure']]) { // pre-1.21, then 1.21+
     files.push({ name: `data/blockshot/${fn}/${slug}.mcfunction`, data: main });
     for (const [k, text] of Object.entries(javaFns)) files.push({ name: `data/blockshot/${fn}/${slug}/${k}.mcfunction`, data: text });
@@ -292,13 +286,15 @@ export async function exportMuseumMcpack(items) {
   return zip(files);
 }
 
+// what every kept build needs together (each was made under its own "My Minecraft" pick)
+const museumNeeds = items => items.map(it => modelNeeds(it.model)).reduce((a, n) => n.pack > a.pack ? { ...n, javaOnly: a.javaOnly || n.javaOnly } : { ...a, javaOnly: a.javaOnly || n.javaOnly });
 export const museumDatapackInfo = items => {
   const slug = museumSlug(items);
   return { file: `blockshot-${slug}-datapack.zip`, command: `/function blockshot:${slug}`, steps: [
     'New world: on Create New World, open More > Data Packs and drag the zip in. Turn Allow Commands (cheats) ON.',
     'Existing world: Singleplayer > pick the world > Edit > Open World Folder > open "datapacks" and drop the zip in (don\'t unzip it). Then open the world with cheats on and type /reload.',
     `Stand on open flat ground, look that way, and type /function blockshot:${slug}`,
-    'Every build appears on its own pedestal with a sign, starting 2 blocks in front of you. Java 1.20.1 and newer, no mods.',
+    `Every build appears on its own pedestal with a sign, starting 2 blocks in front of you. Java ${museumNeeds(items).java} and newer, no mods.`,
   ] };
 };
 export const museumMcpackInfo = items => {
@@ -308,6 +304,7 @@ export const museumMcpackInfo = items => {
     'Edit your world (or create one): Behavior Packs > Available > activate "Blockshot museum". In Game settings turn Cheats ON.',
     `Stand on open flat ground, look that way, and type /function blockshot/${slug}`,
     'Xbox, PlayStation and Switch can\'t open pack files. Import it on a phone or PC, then play that world on a Realm.',
+    ...museumNeeds(items).javaOnly ? [JAVA_ONLY_NOTE] : [],
   ] };
 };
 

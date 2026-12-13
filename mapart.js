@@ -8,7 +8,8 @@
 // A map covers 128 x 128 blocks starting at x and z = -64 + 128k (MapItemSavedData.createFresh).
 import { BLOCKS, PALETTES, oklab } from './core.js';
 import { MAP_SHADES, BLOCK_MAP_COLOR } from './mapcolors.js';
-import { structureNbt, JAVA_TILE, PACK_MIN, PACK_MAX } from './export-java.js';
+import { structureNbt, JAVA_TILE, packMeta } from './export-java.js';
+import { modelNeeds } from './export-common.js';
 import { tiles, usedBlocks, buildSlug } from './export-common.js';
 import { zip } from './zip.js';
 
@@ -188,12 +189,7 @@ export async function mapDatapack(m, { name = 'map art' } = {}) {
     `tellraw @a [{"text":"Blockshot map art placed: x ","color":"green"},{"score":{"name":"#x","objective":"${O}"}},{"text":" to "},{"score":{"name":"#x2","objective":"${O}"}},{"text":", z "},{"score":{"name":"#z","objective":"${O}"}},{"text":" to "},{"score":{"name":"#z2","objective":"${O}"}},{"text":". Hold an empty map inside ${tx * ty > 1 ? 'each 128x128 square' : 'it'} and use it."}]`,
     `function ${fn('free')}`, '',
   ].join('\n');
-  const mcmeta = { pack: {
-    description: `Blockshot map art ${slug} - run /function blockshot:${slug}`,
-    pack_format: PACK_MIN, supported_formats: { min_inclusive: PACK_MIN, max_inclusive: PACK_MAX },
-    min_format: PACK_MIN, max_format: PACK_MAX,
-  } };
-  const files = [{ name: 'pack.mcmeta', data: JSON.stringify(mcmeta, null, 2) }];
+  const files = [{ name: 'pack.mcmeta', data: packMeta(`Blockshot map art ${slug} - run /function blockshot:${slug}`, modelNeeds(m).pack) }];
   for (const [dir, st] of [['functions', 'structures'], ['function', 'structure']]) {
     files.push({ name: `data/blockshot/${dir}/${slug}.mcfunction`, data: main });
     for (const [n, data] of Object.entries({ snap, wait, put, free })) files.push({ name: `data/blockshot/${dir}/${slug}/${n}.mcfunction`, data });
