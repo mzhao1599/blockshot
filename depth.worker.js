@@ -1,11 +1,12 @@
 // Depth model (Depth Anything V2 small, Apache-2.0) in its own module worker, so creating the model (a ~0.4 s
 // synchronous step inside onnxruntime, measured on WebGPU) never stalls the page. depth.js is the only client.
 // Messages in: { id, op: 'load', dev } | { id, op: 'run', src: url | { data, w, h } (RGBA) }
-//              | { id, op: 'fast', f: Float32Array 3*w*h (normalized, planar), w, h }
+//              | { id, op: 'fast', px: RGBA w*h*4, w, h } (sides multiples of 14)
 // Messages out: { id, ok, ... } | { id, error } | { progress: [loaded, total] }
 const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
 const ID = 'onnx-community/depth-anything-v2-small';
-let T = null, pipe = null, device = null;
+let T = null, pipe = null, device = null, fastBuf = new Float32Array(0);
+const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225]; // Depth Anything V2 preprocessing
 
 async function load(dev) {
   T ||= await import(LIB);
@@ -42,8 +43,10 @@ self.onmessage = async ({ data: m }) => {
     let r;
     if (m.op === 'load') r = { device: await load(m.dev) };
     else if (m.op === 'run') r = await run(m.src);
-    else if (m.op === 'fast') {
-      const input = new T.Tensor('float32', m.f, [1, 3, m.h, m.w]);
+    else if (m.op === 'fast') { // straight into the model: Depth Anything V2 normalization, planar RGB
+      const n = m.w * m.h, f = fastBuf.length === 3 * n ? fastBuf : (fastBuf = new Float32Array(3 * n));
+      for (let k = 0; k < 3; k++) { const a = 1 / (255 * STD[k]), b = MEAN[k] / STD[k]; for (let i = 0; i < n; i++) f[k * n + i] = m.px[i * 4 + k] * a - b; }
+      const input = new T.Tensor('float32', f, [1, 3, m.h, m.w]);
       try { r = depthOut((await pipe.model({ pixel_values: input })).predicted_depth); } finally { input.dispose?.(); }
     }
     postMessage({ id: m.id, ok: true, ...r }, r?.data ? [r.data.buffer] : []);

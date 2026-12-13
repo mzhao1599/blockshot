@@ -9,8 +9,7 @@
 import { BLOCKS, PALETTES, oklab } from './core.js';
 import { MAP_SHADES, BLOCK_MAP_COLOR } from './mapcolors.js';
 import { structureNbt, JAVA_TILE, packMeta } from './export-java.js';
-import { modelNeeds } from './export-common.js';
-import { tiles, usedBlocks, buildSlug } from './export-common.js';
+import { tiles, usedBlocks, buildSlug, modelNeeds } from './export-common.js';
 import { zip } from './zip.js';
 
 export const TILE = 128;

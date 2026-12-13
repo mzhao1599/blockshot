@@ -4,7 +4,7 @@
 // ?livetest swaps the camera for a moving canvas stream (?livetest=<image url> to animate a photo),
 // through the same code path, for machines and test panes without a camera.
 // Mounted by one marked block at the end of app.js; see MODULES.md.
-import { ensure, estimateFast, retain } from './depth.js';
+import { ensure, estimateFast, retain, r14 } from './depth.js';
 import { lock } from './lock.js';
 import { normalizeDepth, resample, PALETTE_SIG } from './core.js';
 
@@ -12,7 +12,6 @@ const BW = 64;                 // build width in blocks
 const DEPTH_W = [252, 182, 126]; // depth input widths (multiples of 14), stepped down if frames run slow
 const tune = { ema: 0.45 };    // weight of the newest depth frame (lower = smoother, laggier; 1 = off)
 const LIVE_CUT = 0.2;          // GUESS: background cut when the slider is at 0 (a room behind you reads as a wall)
-const r14 = v => Math.max(14, Math.round(v / 14) * 14);
 
 const css = `
 #live-ui{position:absolute;inset:0;pointer-events:none;font:600 14px/1.2 Inter,system-ui,sans-serif}

@@ -119,7 +119,9 @@ export function buildSlug(m, name = 'build') {
 // export right): `java` = the oldest Java version that has every block and half block in it, `javaOnly` = it has
 // half blocks Bedrock lacks (exported to Bedrock as full blocks), `pack` = the Java data pack format of `java`.
 export const JAVA_ONLY_NOTE = 'This build uses concrete or wool slabs and stairs, which only Java 26.x has, so Bedrock gets full blocks there. Pick Bedrock under "My Minecraft" for a build made for Bedrock.';
+const needsMemo = new WeakMap(); // an export asks several times (file, steps); a model's cells never change
 export function modelNeeds(m) {
+  if (needsMemo.has(m)) return needsMemo.get(m);
   const { grid, shape } = m, seen = new Set();
   for (let i = 0; i < grid.length; i++) if (grid[i] >= 0) seen.add(shape && shape[i] ? ~grid[i] : grid[i]); // ~b: b as a half block
   let java = '1.20.1', javaOnly = false;
@@ -128,5 +130,7 @@ export function modelNeeds(m) {
     if (!available({ since }, java)) java = since;
     if (h?.javaOnly) javaOnly = true;
   }
-  return { java, javaOnly, pack: packFormat(java) };
+  const r = { java, javaOnly, pack: packFormat(java) };
+  needsMemo.set(m, r);
+  return r;
 }

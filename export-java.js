@@ -6,7 +6,7 @@ import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, dispatcher, modelNeeds 
 
 // Data pack formats: 15 = 1.20.1 ... 129 = 26.4. Old games read pack_format/supported_formats,
 // 1.21.9+ reads min_format/max_format (and requires the old fields too when the range starts below 82).
-export const PACK_MIN = 15, PACK_MAX = 129; // datapack format range; mapart.js and export-redstone.js import it
+export const PACK_MIN = 15, PACK_MAX = 129; // datapack format range (packMeta below)
 // w5b-infra: pack.mcmeta for blocks that need data pack format `min` (modelNeeds(m).pack): an older game then says
 // the pack is for a newer version instead of placing holes. min 15 keeps the 1.20.1..26.x range as before.
 export const packMeta = (description, min = PACK_MIN) => JSON.stringify({ pack: {

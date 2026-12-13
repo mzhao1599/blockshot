@@ -23,9 +23,10 @@ if (html.split('const RELEASE = false;').length !== 2) die('index.html must hold
 
 // What ships: every file of the repo (tracked or new, minus .gitignore'd), except dev-only folders and docs.
 const SKIP = /^(test|tools|dist|test-out|node_modules)\/|^\.|\/\.|\.md$|^index\.html$/;
+const walk = (root, d = '') => readdirSync(join(root, d)).flatMap(f => statSync(join(root, d, f)).isDirectory() ? walk(root, posix.join(d, f)) : [posix.join(d, f)]);
 let files;
 try { files = execFileSync('git', ['-C', SRC, 'ls-files', '-co', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); }
-catch { files = (function walk(d) { return readdirSync(join(SRC, d)).flatMap(f => statSync(join(SRC, d, f)).isDirectory() ? walk(posix.join(d, f)) : [posix.join(d, f)]); })(''); }
+catch { files = walk(SRC); }
 files = files.filter(f => !SKIP.test(f) && existsSync(join(SRC, f))).sort();
 if (!files.includes('app.js') || !files.includes('pipeline.worker.js')) die('app.js / pipeline.worker.js missing from ' + SRC);
 
@@ -53,7 +54,7 @@ const hash = p => createHash('sha256').update(readFileSync(p)).digest('hex');
 const dest = join(OUT, 'r', VERSION), tmp = join(OUT, 'r', `.tmp-${VERSION}-${process.pid}`);
 rmSync(tmp, { recursive: true, force: true });
 for (const f of files) { mkdirSync(dirname(join(tmp, f)), { recursive: true }); copyFileSync(join(SRC, f), join(tmp, f)); }
-const list = d => (function walk(x) { return readdirSync(join(d, x)).flatMap(f => statSync(join(d, x, f)).isDirectory() ? walk(posix.join(x, f)) : [posix.join(x, f)]); })('').sort();
+const list = d => walk(d).sort();
 if (existsSync(dest)) {
   const a = list(dest), b = list(tmp), same = a.length === b.length && a.every((f, k) => f === b[k] && hash(join(dest, f)) === hash(join(tmp, f)));
   rmSync(tmp, { recursive: true, force: true });

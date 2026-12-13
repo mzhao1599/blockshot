@@ -17,13 +17,14 @@ function spawn() {
     const w = waiting.get(r.id); waiting.delete(r.id);
     if (r.error) w?.no(new Error(r.error)); else w?.ok(r);
   };
-  worker.onerror = e => { // the worker failed to load: fail every call; the next ensure() starts a new one
-    const err = new Error('depth worker: ' + (e.message || 'failed to load'));
-    for (const w of waiting.values()) w.no(err);
-    waiting.clear(); stop();
-  };
+  // the worker failed to load: fail every call; the next ensure() starts a new one
+  worker.onerror = e => stop(new Error('depth worker: ' + (e.message || 'failed to load')));
 }
-function stop() { worker?.terminate(); worker = null; modelP = null; }
+// end the worker (frees everything it held); calls still waiting fail with err
+function stop(err = new Error('depth model released')) {
+  for (const w of waiting.values()) w.no(err);
+  waiting.clear(); worker?.terminate(); worker = null; modelP = null;
+}
 
 // Load the model once (WebGPU fp16, else WASM q8). progress(loadedBytes, totalBytes). A failed load is forgotten
 // so the next call retries.
@@ -35,7 +36,7 @@ export function ensure(progress) {
     performance.mark('blockshot:depth-load');
     modelP = call({ op: 'load', dev: navigator.gpu ? 'webgpu' : 'wasm' })
       .then(r => { performance.measure('blockshot:depth-load', { start: 'blockshot:depth-load', detail: r.device }); return r.device; });
-    modelP.catch(() => stop());
+    modelP.catch(e => stop(e));
   }
   return modelP;
 }
@@ -46,20 +47,26 @@ export function preloadWhenIdle(progress) {
   if ('requestIdleCallback' in self) requestIdleCallback(go, { timeout: 5000 }); else setTimeout(go, 1500);
 }
 
+// RGBA of canvas c at w x h (redrawn on one reused scratch canvas when the size differs)
+let scratch = null;
 const pixelsOf = (c, w = c.width, h = c.height) => {
-  const g = c.getContext ? c.getContext('2d', { willReadFrequently: true }) : null;
-  if (g && c.width === w && c.height === h) return g.getImageData(0, 0, w, h).data;
-  const s = Object.assign(document.createElement('canvas'), { width: w, height: h }), sg = s.getContext('2d', { willReadFrequently: true });
-  sg.drawImage(c, 0, 0, w, h);
-  return sg.getImageData(0, 0, w, h).data;
+  if (c.width !== w || c.height !== h) {
+    scratch ||= document.createElement('canvas');
+    if (scratch.width !== w || scratch.height !== h) Object.assign(scratch, { width: w, height: h });
+    scratch.getContext('2d', { willReadFrequently: true }).drawImage(c, 0, 0, w, h);
+    c = scratch;
+  }
+  return c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
 };
+// the model's patch size: depth input sides are multiples of 14
+export const r14 = v => Math.max(14, Math.round(v / 14) * 14);
 
 // Run depth on an image URL (or a canvas). Returns { data: Float32Array (bigger = nearer), w, h }.
 // If inference fails on WebGPU, the worker rebuilds on WASM and retries once.
 export async function estimate(src) {
   await ensure();
-  const msg = typeof src === 'string' ? { op: 'run', src } : { op: 'run', src: { data: pixelsOf(src), w: src.width, h: src.height } };
-  const r = await call(msg, msg.src.data ? [msg.src.data.buffer] : []);
+  const px = typeof src === 'string' ? null : pixelsOf(src);
+  const r = await call({ op: 'run', src: px ? { data: px, w: src.width, h: src.height } : src }, px ? [px.buffer] : []);
   later();
   return { data: r.data, w: r.w, h: r.h };
 }
@@ -67,16 +74,13 @@ export async function estimate(src) {
 // Depth of a canvas at a small size, straight through the model (no resize to 518 like estimate()). For the live
 // mirror: ~14 ms on WebGPU at 252 wide. width is rounded to a multiple of 14 (the model's patch); the canvas is
 // redrawn at that size when it isn't already. -> { data, w, h, mode: 'direct' | 'estimate' }. If the direct call
-// fails it uses estimate() from then on.
-const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225]; // Depth Anything V2 preprocessing
+// fails it uses estimate() from then on. The worker normalizes the pixels (depth.worker.js).
 let fastOff = false;
 export async function estimateFast(canvas, width = canvas.width) {
   await ensure();
   if (!fastOff) try {
-    const r14 = v => Math.max(14, Math.round(v / 14) * 14), w = r14(width), h = r14(width * canvas.height / canvas.width);
-    const px = pixelsOf(canvas, w, h), n = w * h, f = new Float32Array(3 * n);
-    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) f[k * n + i] = (px[i * 4 + k] / 255 - MEAN[k]) / STD[k];
-    const r = await call({ op: 'fast', f, w, h }, [f.buffer]);
+    const w = r14(width), h = r14(width * canvas.height / canvas.width), px = pixelsOf(canvas, w, h);
+    const r = await call({ op: 'fast', px, w, h }, [px.buffer]);
     later();
     return { data: r.data, w: r.w, h: r.h, mode: 'direct' };
   } catch (e) { console.warn('depth: direct call failed, using estimate()', e); fastOff = true; }
@@ -97,6 +101,5 @@ export function retain() {
 export async function release() {
   clearTimeout(idle);
   if (kept) return;
-  for (const w of waiting.values()) w.no(new Error('depth model released'));
-  waiting.clear(); stop();
+  stop();
 }

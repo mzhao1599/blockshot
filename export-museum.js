@@ -287,7 +287,10 @@ export async function exportMuseumMcpack(items) {
 }
 
 // what every kept build needs together (each was made under its own "My Minecraft" pick)
-const museumNeeds = items => items.map(it => modelNeeds(it.model)).reduce((a, n) => n.pack > a.pack ? { ...n, javaOnly: a.javaOnly || n.javaOnly } : { ...a, javaOnly: a.javaOnly || n.javaOnly });
+const museumNeeds = items => {
+  const all = items.map(it => modelNeeds(it.model));
+  return { ...all.reduce((a, b) => b.pack > a.pack ? b : a), javaOnly: all.some(x => x.javaOnly) };
+};
 export const museumDatapackInfo = items => {
   const slug = museumSlug(items);
   return { file: `blockshot-${slug}-datapack.zip`, command: `/function blockshot:${slug}`, steps: [

@@ -11,20 +11,20 @@ export const PALETTE_SIG = BLOCKS.length + ':' + BLOCKS.reduce((h, b) => [...b.i
 
 // Blocks that change by themselves once placed (dirt turns to grass in light; Bedrock test 2026-12-13).
 const UNSTABLE = new Set(['dirt']);
-const ok = b => available(b) && !UNSTABLE.has(b.id);
 const PRESETS = {
   cheap: { label: 'Cheap survival blocks', ok: b => b.tag === 'c' && b.noise <= 0.1 },
   all: { label: 'Every block', ok: () => true },
   colors: { label: 'Concrete + wool only', ok: b => /_(concrete|wool)$/.test(b.id) && b.noise <= 0.1 },
 };
 // A plain preset key ('cheap') only offers blocks that exist in Java 1.20.1 (see available()).
-export const PALETTES = Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, { label: p.label, ok: b => p.ok(b) && ok(b) }]));
+const narrow = (k, t = '1.20.1') => ({ label: PRESETS[k].label, ok: b => PRESETS[k].ok(b) && blockOk(t, b) && !UNSTABLE.has(b.id) });
+export const PALETTES = Object.fromEntries(Object.keys(PRESETS).map(k => [k, narrow(k)]));
 // w5b-infra: the preset for a game target (gamever.js), registered once as '<preset>@<target>'; every cache keyed
 // by palette key (matcher, map colors, shapes) then keys by target too. No target: the plain key.
 export function paletteFor(preset, t) {
   if (!t || !PRESETS[preset]) return preset;
   const key = preset + '@' + t;
-  PALETTES[key] ??= { label: PRESETS[preset].label, ok: b => PRESETS[preset].ok(b) && blockOk(t, b) && !UNSTABLE.has(b.id) };
+  PALETTES[key] ??= narrow(preset, t);
   return key;
 }
 
