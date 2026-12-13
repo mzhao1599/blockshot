@@ -141,7 +141,7 @@ for (const [key, [m, opts]] of Object.entries(cases)) {
     for (const p of [pedestal, build]) {
       const m = p.m;
       for (let y = 0; y < m.sy; y++) for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
-        const i = (y * m.sz + z) * m.sx + x, b = m.grid[i], s = m.shape ? m.shape[i] : 0;
+        const k = (y * m.sz + z) * m.sx + x, b = m.grid[k], s = m.shape ? m.shape[k] : 0;
         if (b >= 0) { const J = javaState(b, s), R = bedrockState(b, s); vox.push([...hall(p, x, y, z, m.sz), J.name, R.name, J.props, R.states]); }
       }
     }

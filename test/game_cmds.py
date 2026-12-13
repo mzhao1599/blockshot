@@ -20,7 +20,7 @@ for ci, case in enumerate(cases):
         scores += [f'scoreboard players get {slug}_placed bs_museum', f'scoreboard players get {slug}_failed bs_museum']
         print(f'MUSEUM {slug} 5', file=sys.stderr)
     for si, spot in enumerate(['console', 'n', 's', 'e', 'w']):
-        X, Z = si * 200, ci * 400 + (5000 if museum else 0)
+        X, Z = si * (400 if museum else 200), ci * 400 + (5000 if museum else 0)  # museum: its forceload box (~200 wide) must not share a chunk with the next spot's, as each run un-forceloads its own
         fc = 'n' if spot == 'console' else spot
         (fx, fz), (rx, rz), yaw = FACE[fc]
         want = {}

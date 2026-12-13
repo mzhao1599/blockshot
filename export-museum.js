@@ -233,14 +233,14 @@ export async function exportMuseumMcpack(items) {
     files.push({ name: `structures/blockshot/${id}.mcstructure`, data });
     return `structure load "blockshot:${id}" ~${at[0]} ~${at[1]} ~${at[2]}`;
   };
-  // block list once per piece; a build with half blocks needs its own per facing, as its stairs turn with it (w9-halfblocks)
-  const used = L.place.map(({ pedestal, build }) => [usedBlocks(pedestal.m), usedBlocks(build.m)]);
+  // block list once per piece; a build with half blocks takes its own per facing below, as its stairs turn with it (w9-halfblocks)
+  const used = L.place.map(({ pedestal, build }) => [usedBlocks(pedestal.m), build.m.shape ? null : usedBlocks(build.m)]);
   for (const fc of Object.keys(FACINGS)) {
     const lines = [], checks = [], quarter = fc === 'e' || fc === 'w';
     for (const [i, { lip, pedestal, build }] of L.place.entries()) {
       await new Promise(r => setTimeout(r)); // let the page paint between builds (a phone can take seconds)
       for (const [j, [tag, p]] of [['p', pedestal], ['b', build]].entries()) {
-        const fm = facingModel(p.m, fc), d = shift(L, p, fc), fu = fm.shape ? usedBlocks(fm) : used[i][j];
+        const fm = facingModel(p.m, fc), d = shift(L, p, fc), fu = used[i][j] ?? usedBlocks(fm);
         tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
           const at = add(add(fm.min, t.o), d);
           lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used: fu, quarter }), at));
