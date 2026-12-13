@@ -18,7 +18,7 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;paddi
 h1{font:700 clamp(32px,5vw,48px)/1.05 'Pixelify Sans',Inter,sans-serif;margin:0}
 header p{margin:0;color:var(--ink);opacity:.8}
 main.wrap{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;padding-block:34px 24px}
-@media(max-width:820px){main.wrap{grid-template-columns:minmax(0,1fr)}#view{order:-1;height:420px;min-height:0}#hint{display:none}}
+@media(max-width:820px){main.wrap{grid-template-columns:minmax(0,1fr)}main #view{order:-1;height:420px;min-height:0}#hint{display:none}}
 aside{display:flex;flex-direction:column;gap:14px}
 .drop{border:2px dashed var(--line);border-radius:10px;padding:14px;text-align:center;background:var(--card);cursor:pointer}
 .drop.over{border-color:var(--acc)}

@@ -4,6 +4,7 @@ import { BLOCKS, stacks } from './core.js';
 import { litematic, schem } from './nbt.js';
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
+import * as gallery from './gallery.js'; // W6: prebaked examples
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -80,6 +81,7 @@ worker.onmessage = ({ data: r }) => {
     view.setModel(S.m, r.mesh); view.setLayer(S.layer);
     drawMats(); drawLayer();
     performance.measure('blockshot:build', { start: sentAt, detail: { ...r.ms, main: performance.now() - t0, tris: r.mesh.idx.length / 3 } });
+    if (!performance.getEntriesByName('blockshot:first-build').length) firstBuild(); // W6
   }
   if (dirty) rebuild();
 };
@@ -94,11 +96,14 @@ for (const id of ['pal', 'solid']) $(id).addEventListener('change', rebuild);
 $('layerR').addEventListener('input', e => { S.layer = +e.target.value; if (S.m) { view.setLayer(S.layer); drawLayer(); } });
 
 // ---------- depth model (runs in the browser) ----------
-const onModelProgress = (l, t) => { prog(l / t); status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`); };
+let waitingFor = 0; // W6: show download progress only while a photo is waiting for the model
+const onModelProgress = (l, t) => { if (waitingFor !== S.busy) return; prog(l / t); status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`); };
 async function runDepth() {
   const mine = ++S.busy;
   try {
+    waitingFor = mine;
     await depthModel.ensure(onModelProgress);
+    waitingFor = 0;
     if (mine !== S.busy) return;
     status('Reading depth from the photo…'); prog(1);
     await new Promise(r => setTimeout(r, 30));
@@ -133,7 +138,7 @@ async function useImage(src) {
   if (S.url && S.url.startsWith('blob:') && S.url !== src) URL.revokeObjectURL(S.url);
   S.img = img; S.url = src; S.depth = null; view.resetFraming();
   validFrom = jobs + 1; // results for the old photo are dropped
-  $('thumb').src = src;
+  $('thumb').src = src; strip.select(null);
   status('Flat preview ready. Adding depth…');
   rebuild();
   runDepth();
@@ -185,4 +190,42 @@ function starter() {
   return c.toDataURL('image/png');
 }
 labels();
-useImage(starter());
+
+// ---------- W6: gallery boot + depth-model load policy ----------
+// First paint shows a prebaked example (photo + stored model depth, no model download).
+// The model then loads lazily: idle preload after the first build is drawn on desktop;
+// on phones and Save-Data / slow connections only when the visitor picks their own photo.
+const net = navigator.connection || {};
+const lazyOnly = !!(net.saveData || /2g|3g/.test(net.effectiveType || '') || navigator.userAgentData?.mobile || matchMedia('(pointer: coarse)').matches);
+function firstBuild() {
+  performance.mark('blockshot:first-build');
+  const off = view.onFrame(() => {
+    off();
+    performance.mark('blockshot:first-frame');
+    performance.mark('blockshot:model-policy', { detail: lazyOnly ? 'on-demand' : 'idle' });
+    if (!lazyOnly) depthModel.preloadWhenIdle();
+  });
+}
+async function showExample(item) {
+  const mine = ++S.busy; // also cancels a running own-photo depth job
+  strip.select(item.id);
+  try {
+    const { img, url, depth } = await gallery.load(item);
+    if (mine !== S.busy) return;
+    const s = item.settings;
+    $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid; labels();
+    if (S.url && S.url.startsWith('blob:')) URL.revokeObjectURL(S.url);
+    S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; view.resetFraming();
+    validFrom = jobs + 1;
+    $('thumb').src = url;
+    status(`Example: ${item.title}. Drag to spin it, or try your own photo.`); prog(0);
+    rebuild();
+  } catch (e) {
+    console.error(e);
+    if (mine === S.busy && !S.img) useImage(starter());
+  }
+}
+const strip = gallery.mount($('view'), { onPick: showExample, onOwn: () => $('file').click() });
+// Opening the photo picker is a strong hint: start the model download then (not on Save-Data).
+$('file').addEventListener('click', () => { if (!net.saveData) depthModel.ensure().catch(() => {}); });
+showExample(gallery.ITEMS[0]);
