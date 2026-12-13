@@ -1,6 +1,6 @@
 // DOM wiring only: inputs, sliders, status, shopping list, layer guide, export.
 // Heavy work lives in pipeline.worker.js (blocks + voxels + mesh), view3d.js and depth.js.
-import { BLOCKS, stacks } from './core.js';
+import { BLOCKS, stacks, PALETTE_SIG } from './core.js';
 import { mountInGame } from './ingame.js'; // w5a: no-mod game exports + install steps
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
@@ -76,6 +76,7 @@ function rebuild() {
 worker.onmessage = ({ data: r }) => {
   if (r.id !== inFlight) return;
   inFlight = 0;
+  if (r.pal && r.pal !== PALETTE_SIG) { stopped = true; status(STOPPED); return; } // the worker holds another deploy's block list
   if (r.error) { console.error(r.error); if (r.id >= validFrom) status('Could not build this one. Try another photo or a smaller width.'); }
   else if (r.id >= validFrom && !live.on) { // a reply in flight when live started is dropped
     const t0 = performance.now();
@@ -92,7 +93,7 @@ worker.onmessage = ({ data: r }) => {
   }
   if (dirty) rebuild();
 };
-const STOPPED = 'The block builder stopped (a file failed to load). Reload the page to try again.';
+const STOPPED = 'The block builder stopped (a file failed to load, or Blockshot was just updated). Reload the page to try again.';
 let stopped = false; // the worker failed to load or crashed: it will never reply
 worker.onerror = e => { console.error('pipeline worker', e.message || e); inFlight = 0; stopped = true; status(STOPPED); };
 

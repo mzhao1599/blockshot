@@ -6,7 +6,7 @@
 // Mounted by one marked block at the end of app.js; see MODULES.md.
 import { ensure, estimate, retain } from './depth.js';
 import { lock } from './lock.js';
-import { normalizeDepth, resample } from './core.js';
+import { normalizeDepth, resample, PALETTE_SIG } from './core.js';
 
 const BW = 64;                 // build width in blocks
 const DEPTH_W = [252, 182, 126]; // depth input widths (multiples of 14), stepped down if frames run slow
@@ -197,6 +197,7 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     r.buildBusy = false;
     if (r.stopped) return;
     if (res.error) console.error(res.error);
+    else if (res.pal !== PALETTE_SIG) { teardown(r).then(() => { rebuild(); status('Blockshot was just updated. Reload the page.'); }); return; } // another deploy's block list
     else {
       push(stats.buildMs, performance.now() - r.sent);
       if (r.prev) { // flicker measure (?livetest only): share of grid cells that changed since the last build

@@ -4,7 +4,7 @@
 // The handler is set before the await, so a message that arrives while they load waits instead of being lost.
 const v = new URL(import.meta.url).search, libs = Promise.all([import('./core.js' + v), import('./mesh.js' + v)]);
 self.onmessage = e => libs.then(() => run(e.data), err => self.postMessage({ id: e.data.id, error: 'worker load: ' + err.message }));
-const [{ BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample }, { meshModel, shadeTable }] = await libs;
+const [{ BLOCKS, PALETTE_SIG, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample }, { meshModel, shadeTable }] = await libs;
 
 const table = shadeTable(BLOCKS);
 // Per photo + size + mask: cleaned mask, smoothed depth, statue body shape. Sliders reuse it.
@@ -51,7 +51,7 @@ function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
     const mesh = meshModel(model, table);
     const t2 = performance.now();
     const ms = { model: t1 - t0, mesh: t2 - t1 };
-    self.postMessage({ id, model, mesh, ms },
+    self.postMessage({ id, model, mesh, ms, pal: PALETTE_SIG },
       [model.grid.buffer, mesh.pos.buffer, mesh.col.buffer, mesh.uv.buffer, mesh.idx.buffer, mesh.layerEnd.buffer]);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.stack || err) });
