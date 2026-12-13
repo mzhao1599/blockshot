@@ -33,7 +33,8 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
   const $ = id => box.querySelector('#' + id), items = [];
   const msg = t => { $('museumMsg').textContent = t; };
 
-  const save = async () => { try { await idb('readwrite', s => s.put(items.map(toStored), 'items')); } catch (e) { console.warn('museum not saved', e); } };
+  // the saved form of a build is made once (models never change); a rename only swaps the title
+  const save = async () => { try { await idb('readwrite', s => s.put(items.map(it => ({ ...(it.stored ??= toStored(it)), title: it.title })), 'items')); } catch (e) { console.warn('museum not saved', e); } };
   function draw() {
     $('museumBox').hidden = !items.length;
     $('museumHow').hidden = true; // steps belong to the last download
@@ -53,12 +54,12 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
 
   $('museumAdd').addEventListener('click', () => {
     const m = getModel();
-    if (items.some(it => it.src === m)) return msg('This build is already in your museum.');
+    if (items.some(it => it.model === m)) return msg('This build is already in your museum.');
     const c = canAdd(items, m);
     if (!c.ok) return msg(c.reason);
     let thumb = null;
     try { thumb = getThumb(); } catch (e) { console.warn('museum thumb', e); }
-    items.push({ model: { ...m }, src: m, title: (getTitle() || '').slice(0, 40), thumb });
+    items.push({ model: m, title: (getTitle() || '').slice(0, 40), thumb });
     draw(); save();
     msg(items.length === 1 ? 'Kept. Make more builds and add them too, then download your museum.' : `Kept. ${items.length} builds in your museum.`);
   });
@@ -79,13 +80,12 @@ export function mountMuseum({ slot, getModel, getTitle, getThumb }) {
   $('museumJava').addEventListener('click', e => download(e.currentTarget, exportMuseumDatapack, museumDatapackInfo));
   $('museumBedrock').addEventListener('click', e => download(e.currentTarget, exportMuseumMcpack, museumMcpackInfo));
 
-  (async () => { // kept builds from an earlier visit
+  (async () => { // kept builds from an earlier visit (before any build of this visit exists)
     try {
       const saved = await idb('readonly', s => s.get('items'));
       const back = (saved || []).map(fromStored).filter(Boolean);
-      if (back.length) { items.unshift(...back); draw(); }
+      if (back.length) { items.push(...back); draw(); }
       if (saved && back.length < saved.length) msg('Some kept builds use blocks this site no longer has, so they were left out.');
     } catch (e) { console.warn('museum not loaded', e); }
   })();
-  return { items };
 }

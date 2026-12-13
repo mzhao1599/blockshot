@@ -16,7 +16,7 @@ IMAGE=${IMAGE:-itzg/minecraft-bedrock-server:latest}
 DATA=${DATA:-test-out/bds-data}
 PHOTO=${PHOTO:-$HOME/.claude/orchestrator-state/blockshot/rig/photos/dog.jpg}
 W=${1:-test-out/game-bedrock}
-CASES=${CASES:-small wide deep tall air states palette}
+CASES=${CASES:-small wide deep tall air states palette museum}
 C=blockshot-bds-$(openssl rand -hex 3)
 
 [ "${ACCEPT_EULA:-}" = 1 ] || { echo "refusing: set ACCEPT_EULA=1 only once the EULA has been accepted by its owner"; exit 2; }

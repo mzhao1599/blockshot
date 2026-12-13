@@ -63,11 +63,10 @@ export function layoutMuseum(models) {
   return { hx, hy, hd, place };
 }
 
-let stoneIdx = -1;
+const STONE_I = BLOCKS.find(b => b.id === STONE).i;
 function pedestalModel(sx, sz) {
-  if (stoneIdx < 0) stoneIdx = BLOCKS.find(b => b.id === STONE).i;
-  const grid = new Int16Array(sx * sz).fill(stoneIdx);
-  return { sx, sy: 1, sz, grid, total: grid.length, counts: new Map([[stoneIdx, grid.length]]) };
+  const grid = new Int16Array(sx * sz).fill(STONE_I);
+  return { sx, sy: 1, sz, grid, total: grid.length, counts: new Map([[STONE_I, grid.length]]) };
 }
 
 // Can `m` join `items` ([{ model }])? -> { ok, reason }
@@ -200,13 +199,15 @@ export async function exportMuseumMcpack(items) {
     files.push({ name: `structures/blockshot/${id}.mcstructure`, data });
     return `structure load "blockshot:${id}" ~${at[0]} ~${at[1]} ~${at[2]}`;
   };
+  const used = L.place.map(({ pedestal, build }) => [usedBlocks(pedestal.m), usedBlocks(build.m)]);
   for (const fc of Object.keys(FACINGS)) {
     const lines = [], quarter = fc === 'e' || fc === 'w';
     for (const [i, { lip, pedestal, build }] of L.place.entries()) {
-      for (const [tag, p] of [['p', pedestal], ['b', build]]) {
-        const fm = facingModel(p.m, fc), used = usedBlocks(p.m), d = shift(L, p, fc);
+      await new Promise(r => setTimeout(r)); // let the page paint between builds (a phone can take seconds)
+      for (const [j, [tag, p]] of [['p', pedestal], ['b', build]].entries()) {
+        const fm = facingModel(p.m, fc), d = shift(L, p, fc);
         tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) =>
-          lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used, quarter }), add(add(fm.min, t.o), d))));
+          lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used: used[i][j], quarter }), add(add(fm.min, t.o), d))));
       }
       lines.push(load(`${slug}_${fc}_s${i}`, bedrockSignBytes(titleOf(items[i], i), SIGN_DIR[fc]), add(worldOf({ sx: 1, sz: 1 }, fc, 0, 0, 0), shift(L, lip, fc))));
     }
