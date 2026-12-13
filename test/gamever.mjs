@@ -5,6 +5,7 @@
 import { matchBlocks, voxelize, voxelizeStatue, inflate, paletteFor } from '../core.js';
 import { shapeModel } from '../shapes.js';
 import { DEFAULT_TARGET, TARGETS, target } from '../gamever.js';
+import { available as has } from '../palette.js';
 import { modelNeeds } from '../export-common.js';
 import { exportDatapack, datapackInfo } from '../export-java.js';
 import { inflateRawSync } from 'zlib';
@@ -45,13 +46,12 @@ for (const preset of ['cheap', 'colors', 'all']) for (const relief of [false, tr
   for (const [t, { java }] of Object.entries(TARGETS)) {
     if (TARGETS[t].bedrock) continue;
     const m = build(preset, t, relief), n = modelNeeds(m), zip = await exportDatapack(m), info = datapackInfo(m);
-    ok(available(n.java, java), `${what} for ${t} needs Java ${n.java}, newer than the target ${java}`);
+    ok(has({ since: n.java }, java), `${what} for ${t} needs Java ${n.java}, newer than the target ${java}`);
     const claim = info.steps.join(' ').match(/Works on Java (\S+) and newer/)?.[1], pf = packFormatOf(zip);
     ok(claim === n.java, `${what} for ${t}: steps claim Java ${claim}, model needs ${n.java}`);
     ok(pf === PACK[n.java], `${what} for ${t}: pack_format ${pf} but the claim ${n.java} is pack ${PACK[n.java]}`);
     if (t === 'java-26' && preset !== 'all') ok(n.java === '26.3', `${what} for java-26 uses no 26.3 blocks (needs ${n.java}): the upgrade would change nothing`);
   }
 }
-function available(need, have) { const v = s => s.split('.').map(Number), a = v(need), b = v(have); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0); return true; }
 console.log(fails.length ? 'FAIL\n' + fails.join('\n') : 'ok: default target loads on Java 1.20.1; every Java target claims exactly what its pack needs');
 process.exit(fails.length ? 1 : 0);

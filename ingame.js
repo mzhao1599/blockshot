@@ -47,7 +47,7 @@ const CSS = `
 // changed (#mcver; app.js rebuilds). smoothable() -> the build has slabs and stairs on (the upgrade offer only then).
 // Returns refresh(busy): call whenever the model or the pick changes; busy = a rebuild for the new pick is on its
 // way, so the buttons wait for it (a tap meanwhile would save the build for the old pick).
-export function mountInGame({ slot, getModel, onTarget = () => {}, smoothable = () => true }) {
+export function mountInGame({ slot, getModel, onTarget, smoothable }) {
   const box = document.createElement('div');
   box.className = 'ig';
   box.innerHTML = `<style>${CSS}</style>
@@ -66,7 +66,7 @@ export function mountInGame({ slot, getModel, onTarget = () => {}, smoothable = 
   const steps = box.querySelector('.ig-steps'), btns = [...box.querySelectorAll('button[data-f]')];
   const sel = box.querySelector('#mcver'), up = box.querySelector('.ig-up'), jv = box.querySelector('.ig-jv');
   sel.value = savedTarget();
-  const pick = t => { sel.value = t; saveTarget(t); steps.hidden = true; onTarget(t); };
+  const pick = t => { sel.value = t; saveTarget(t); steps.hidden = true; onTarget(); };
   sel.addEventListener('change', () => pick(sel.value));
   up.querySelector('button').addEventListener('click', () => pick('java-26')); // the same build with 26.3's concrete and wool slabs
   function refresh(busy = false) {

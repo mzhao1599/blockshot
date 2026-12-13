@@ -381,8 +381,7 @@ if (probe) window.__bs = { view, S }; // proof probe hook
 // Statue and Relief are the w3 builds (#statue is set from here); Mural, Ground and Map art are flat.
 // Map art also shows exactly what the in-game map will show and downloads a datapack that snaps to the map grid.
 S.mode = 'statue';
-const LABELS = Object.fromEntries(Object.entries({ statue: ['🗿', 'Statue'], relief: ['🖼', 'Wall relief'], mural: ['▦', 'Mural'], ground: ['⬚', 'Floor'], map: ['🗺', 'Map art'] })
-  .map(([k, [e, t]]) => [k, `<span aria-hidden="true">${e}</span> ${t}`])); // names on the picker; w17: screen readers skip the emoji
+const LABELS = { statue: '<span aria-hidden="true">🗿</span> Statue', relief: '<span aria-hidden="true">🖼</span> Wall relief', mural: '<span aria-hidden="true">▦</span> Mural', ground: '<span aria-hidden="true">⬚</span> Floor', map: '<span aria-hidden="true">🗺</span> Map art' }; // names on the picker; w17: screen readers skip the emoji
 document.head.insertAdjacentHTML('beforeend', `<style>
 .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .modes input{position:absolute;opacity:0;pointer-events:none}

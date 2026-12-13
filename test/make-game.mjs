@@ -94,7 +94,7 @@ function shapedStatue() {
 }
 // w5b-infra: a build made the app's way for the picked game: a hue sweep matched to the 'colors' preset narrowed to
 // TARGET (paletteFor, as the worker does), statue body, smoothed for TARGET. On Java 26 it gets concrete/wool slabs.
-function picked(relief = false, preset = 'colors', t = T || DEFAULT_TARGET) {
+function picked(relief = false, preset = 'colors', t = T || 'java-26') { // w17: no TARGET = the 26.3 upgrade path
   const w = 56, h = 40, rgba = new Uint8ClampedArray(w * h * 4), mask = new Uint8Array(w * h);
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
     const p = v * w + u, a = 2 * Math.PI * u / w, l = 0.35 + 0.5 * v / h;
