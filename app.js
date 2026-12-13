@@ -175,9 +175,12 @@ $('sample').addEventListener('click', async () => {
 async function save(kind) {
   if (!S.m) return;
   const bytes = kind === 'l' ? await litematic(S.m) : await schem(S.m);
+  saveBytes(bytes, `blockshot-${S.m.sx}x${S.m.sy}x${S.m.sz}.${kind === 'l' ? 'litematic' : 'schem'}`);
+}
+function saveBytes(bytes, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  a.download = `blockshot-${S.m.sx}x${S.m.sy}x${S.m.sz}.${kind === 'l' ? 'litematic' : 'schem'}`;
+  a.download = name;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -353,9 +356,12 @@ let cover = { img: null, key: '', data: null };
 function coverPixels(W, H) {
   if (cover.img === S.img && cover.key === W + 'x' + H) return cover.data;
   const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height, k = Math.max(W / iw, H / ih);
+  const big = document.createElement('canvas'); big.width = W * 4; big.height = H * 4; // two steps, like pixels()
+  const bg = big.getContext('2d'); bg.imageSmoothingQuality = 'high';
+  bg.drawImage(S.img, (W - iw * k) * 2, (H - ih * k) * 2, iw * k * 4, ih * k * 4);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
-  g.drawImage(S.img, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k);
+  g.drawImage(big, 0, 0, W, H);
   cover = { img: S.img, key: W + 'x' + H, data: g.getImageData(0, 0, W, H).data };
   return cover.data;
 }
@@ -373,12 +379,7 @@ function drawMap(bytes) {
   if (probe) window.__map = bytes; // proof probe hook
 }
 $('dlMap').addEventListener('click', async () => {
-  if (!S.m || S.mode !== 'map') return;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([await mapDatapack(S.m)], { type: 'application/zip' }));
-  a.download = mapInfo(S.m).file;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  if (S.m && S.mode === 'map') saveBytes(await mapDatapack(S.m), mapInfo(S.m).file);
 });
 syncModes();
 // ---------- end w10-modes ----------

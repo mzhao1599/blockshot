@@ -34,34 +34,45 @@ export function mapColors(paletteKey) {
 // Flat art may only use NORMAL. Staircase art caps each column's run of steps the same way (up or down,
 // level steps don't break a run) at maxRun, which caps the build's height at maxRun + 1.
 // -> { color: Uint8Array, shade: Uint8Array, block: Int16Array } (w*h)
-export const MAX_RUN = 40;
+const MAX_RUN = 40;
+const cands = new Map(); // per palette + style: flat arrays of the (color, shade) choices, built once
+function candidates(paletteKey, stair) {
+  const key = paletteKey + (stair ? ':stair' : '');
+  let C = cands.get(key);
+  if (C) return C;
+  const list = [];
+  for (const c of mapColors(paletteKey)) for (const s of stair ? [LOW, NORMAL, HIGH] : [NORMAL]) list.push([c, s, oklab(...c.shades[s])]);
+  if (!list.length) throw new Error('no map colors in this block set');
+  C = { n: list.length, L: Float64Array.from(list, e => e[2][0]), A: Float64Array.from(list, e => e[2][1]), B: Float64Array.from(list, e => e[2][2]),
+    color: Uint8Array.from(list, e => e[0].color), shade: Uint8Array.from(list, e => e[1]), block: Int16Array.from(list, e => e[0].block) };
+  cands.set(key, C);
+  return C;
+}
 export function quantize(rgba, w, h, paletteKey, { stair = false, dither = 0, maxRun = MAX_RUN } = {}) {
-  const cand = [];
-  for (const c of mapColors(paletteKey)) for (const s of stair ? [LOW, NORMAL, HIGH] : [NORMAL])
-    cand.push({ color: c.color, shade: s, block: c.block, lab: oklab(...c.shades[s]) });
-  if (!cand.length) throw new Error('no map colors in this block set');
-  const n = w * h, lab = new Float32Array(n * 3);
+  const C = candidates(paletteKey, stair), n = w * h, lab = new Float32Array(n * 3);
   for (let p = 0; p < n; p++) lab.set(oklab(rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]), p * 3);
   const color = new Uint8Array(n), shade = new Uint8Array(n), block = new Int16Array(n), run = new Int16Array(w);
-  const push = (x, y, e, f) => {
+  const push = (x, y, el, ea, eb, f) => {
     if (x < 0 || x >= w || y >= h) return;
     const q = (y * w + x) * 3;
-    lab[q] += e[0] * f; lab[q + 1] += e[1] * f; lab[q + 2] += e[2] * f;
+    lab[q] += el * f; lab[q + 1] += ea * f; lab[q + 2] += eb * f;
   };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = y * w + x, l = lab[p * 3], a = lab[p * 3 + 1], b = lab[p * 3 + 2];
-    let best = null, bd = Infinity;
-    for (const c of cand) {
-      if ((c.shade === HIGH && run[x] >= maxRun) || (c.shade === LOW && run[x] <= -maxRun)) continue;
-      const d = (l - c.lab[0]) ** 2 + (a - c.lab[1]) ** 2 + (b - c.lab[2]) ** 2;
-      if (d < bd) { bd = d; best = c; }
+    const p = y * w + x, l = lab[p * 3], a = lab[p * 3 + 1], b = lab[p * 3 + 2], r = run[x];
+    let k = -1, bd = Infinity;
+    for (let j = 0; j < C.n; j++) {
+      const s = C.shade[j];
+      if ((s === HIGH && r >= maxRun) || (s === LOW && r <= -maxRun)) continue;
+      const d = (l - C.L[j]) ** 2 + (a - C.A[j]) ** 2 + (b - C.B[j]) ** 2;
+      if (d < bd) { bd = d; k = j; }
     }
-    color[p] = best.color; shade[p] = best.shade; block[p] = best.block;
-    if (best.shade === HIGH) run[x] = run[x] > 0 ? run[x] + 1 : 1;
-    else if (best.shade === LOW) run[x] = run[x] < 0 ? run[x] - 1 : -1;
+    const s = C.shade[k];
+    color[p] = C.color[k]; shade[p] = s; block[p] = C.block[k];
+    if (s === HIGH) run[x] = r > 0 ? r + 1 : 1;
+    else if (s === LOW) run[x] = r < 0 ? r - 1 : -1;
     if (dither > 0) {
-      const e = [(l - best.lab[0]) * dither, (a - best.lab[1]) * dither, (b - best.lab[2]) * dither];
-      push(x + 1, y, e, 7 / 16); push(x - 1, y + 1, e, 3 / 16); push(x, y + 1, e, 5 / 16); push(x + 1, y + 1, e, 1 / 16);
+      const el = (l - C.L[k]) * dither, ea = (a - C.A[k]) * dither, eb = (b - C.B[k]) * dither;
+      push(x + 1, y, el, ea, eb, 7 / 16); push(x - 1, y + 1, el, ea, eb, 3 / 16); push(x, y + 1, el, ea, eb, 5 / 16); push(x + 1, y + 1, el, ea, eb, 1 / 16);
     }
   }
   return { color, shade, block };
@@ -89,20 +100,17 @@ export function heights(shade, w, h) {
   return out;
 }
 
-// The bytes the game's map will hold for this art (index x + z*w, value color*4 + shade).
-export const mapBytes = q => Uint8Array.from(q.color, (c, p) => c * 4 + q.shade[p]);
-
 // Map bytes -> RGBA pixels, exactly the colors the in-game map shows.
 export function mapPixels(bytes) {
   const out = new Uint8ClampedArray(bytes.length * 4);
-  bytes.forEach((v, p) => {
-    const c = MAP_SHADES[v >> 2][v & 3];
-    out.set([c >> 16 & 255, c >> 8 & 255, c & 255, 255], p * 4);
-  });
+  for (let p = 0; p < bytes.length; p++) {
+    const c = MAP_SHADES[bytes[p] >> 2][bytes[p] & 3];
+    out[p * 4] = c >> 16 & 255; out[p * 4 + 1] = c >> 8 & 255; out[p * 4 + 2] = c & 255; out[p * 4 + 3] = 255;
+  }
   return out;
 }
 
-// rgba: the picture at exactly (128*tx) x (128*ty). -> { model, map, maxHeight }
+// rgba: the picture at exactly (128*tx) x (128*ty). -> { model (lie: true), map }
 // model: plain voxel model, x = map pixel column, z = 0 reference row then picture rows (north to south),
 // y = height. The reference row uses the block of the pixel below it.
 export function buildMapArt(rgba, w, h, { palette = 'cheap', stair = false, dither = 0, maxRun } = {}) {
@@ -117,7 +125,9 @@ export function buildMapArt(rgba, w, h, { palette = 'cheap', stair = false, dith
     grid[(ht[i * w + x] * sz + i) * sx + x] = b;
     counts.set(b, (counts.get(b) || 0) + 1);
   }
-  return { model: { sx, sy, sz, grid, total: sx * sz, counts }, map: mapBytes(q), maxHeight: top };
+  const map = new Uint8Array(w * h); // the bytes the game's map will hold: index x + z*w, color*4 + shade
+  for (let p = 0; p < w * h; p++) map[p] = q.color[p] * 4 + q.shade[p];
+  return { model: { sx, sy, sz, grid, total: sx * sz, counts, lie: true }, map };
 }
 
 // ---------- aligned placement: Java datapack ----------
@@ -126,7 +136,7 @@ export function buildMapArt(rgba, w, h, { palette = 'cheap', stair = false, dith
 // reference row just north of it, at the runner's feet height, image top = north. No rotation, no macros
 // (works on 1.20.1+). No air is written (a staircase box is mostly air): pick a flat spot with nothing above
 // it; grass at feet level under a raised block is hidden by it anyway.
-const PACK_MIN = 15, PACK_MAX = 129; // same range as export-java.js (1.20.1 .. 26.4)
+const PACK_MIN = 15, PACK_MAX = 129; // mirrors export-java.js (not exported there): keep in step
 const O = 'bs_map';
 export async function mapDatapack(m, { name = 'map art' } = {}) {
   const slug = buildSlug(m, name), ts = tiles(m.sx, m.sy, m.sz, JAVA_TILE), used = usedBlocks(m), nbts = [];

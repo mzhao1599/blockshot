@@ -32,7 +32,7 @@ export function layFlat(m) {
 export function buildMode(mode, { rgba, keep, w, h, opts }) {
   if (mode === 'map') {
     const r = buildMapArt(rgba, w, h, { palette: opts.palette, stair: !!opts.stair, dither: opts.dither });
-    return { model: { ...r.model, lie: true }, map: r.map };
+    return { model: r.model, map: r.map };
   }
   const blocks = matchBlocks(rgba, keep, w, h, mode === 'ground' ? topSafe(opts.palette) : opts.palette, opts.dither);
   const mural = voxelize({ blocks, depth: new Float32Array(w * h).fill(1), w, h, maxDepth: 0, cutoff: 0, solid: false });
