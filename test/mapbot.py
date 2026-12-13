@@ -71,7 +71,9 @@ while True:
         elif p == pid('play', 'clientbound', 'keep_alive'): send(pid('play', 'serverbound', 'keep_alive'), d)
         elif p == pid('play', 'clientbound', 'ping'): send(pid('play', 'serverbound', 'pong'), d)
         elif p == pid('play', 'clientbound', 'player_position'):
-            tid, _ = read_varint(d); send(pid('play', 'serverbound', 'accept_teleportation'), varint(tid))
+            # 26.3: id, position, delta, yRot, xRot, flags; the reply echoes id, position and rotation
+            tid, i = read_varint(d); x, y, z = struct.unpack('>ddd', d[i:i + 24]); yr, xr = struct.unpack('>ff', d[i + 48:i + 56])
+            send(pid('play', 'serverbound', 'accept_teleportation'), varint(tid) + struct.pack('>dddff', x, y, z, yr, xr))
         elif p == pid('play', 'clientbound', 'chunk_batch_finished'): send(pid('play', 'serverbound', 'chunk_batch_received'), struct.pack('>f', 20.0))
         elif p == pid('play', 'clientbound', 'disconnect'): raise SystemExit('kicked: ' + d[:200].decode(errors='replace'))
         if time.time() - last_use > 1.0:  # use the main-hand item (an empty map turns into a filled one)

@@ -9,7 +9,8 @@ for f in glob.glob(f'{world}/**/*.dat', recursive=True):
     except Exception: continue
     data = t.get('data', t)
     if 'colors' not in data: continue
-    maps[(int(data['xCenter']), int(data['zCenter']))] = (int(data['scale']), bytes(int(v) & 255 for v in data['colors']), f)
+    m, key = (int(data.get('scale', 0)), bytes(int(v) & 255 for v in data['colors']), f), (int(data['xCenter']), int(data['zCenter']))
+    if key not in maps or m[1].count(0) < maps[key][1].count(0): maps[key] = m  # several maps of one spot: the most drawn
 print(f'{len(maps)} maps on disk: {sorted(maps)}')
 bad = 0
 for case, i, j, cx, cz, _, neg in tiles:

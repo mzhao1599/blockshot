@@ -86,7 +86,7 @@ OK=$(grep -o 'ok has [0-9]* \[bs\]' "$W/log.txt" | tail -1 | awk '{print $3}' ||
 "$PY" test/mapbot.py "$PORT" "$W/gen/reports/packets.json" "$PROTO" bsbot > "$W/bot.log" 2>&1 &
 BOT=$!
 wait_for 'bsbot joined the game' 60
-echo "gamemode creative bsbot" >&3
+echo "gamemode survival bsbot" >&3  # creative keeps the empty map in hand and drops the drawn one elsewhere
 feed "$W/mapcmds.txt"; wait_for 'BSMAPSAVED' 900; sleep 5
 MOK=$(grep -o 'ok has [0-9]* \[bsm\]' "$W/log.txt" | tail -1 | awk '{print $3}' || true)
 BAD=$(grep -c 'BSFAIL' "$W/log.txt" || true)
