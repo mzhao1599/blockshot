@@ -144,25 +144,50 @@ export async function mapDatapack(m, { name = 'map art' } = {}) {
   const tx = m.sx / TILE, ty = (m.sz - 1) / TILE;
   const corner = v => [`scoreboard players add #${v} ${O} 64`, `scoreboard players operation #${v} ${O} /= #128 ${O}`,
     `scoreboard players operation #${v} ${O} *= #128 ${O}`, `scoreboard players remove #${v} ${O} 64`];
+  // The far side of a 2x2 build is up to 256 blocks away, past the player's loaded chunks, and /place
+  // refuses unloaded spots. So: snap, forceload each map square (+ the reference row), then place once
+  // every chunk reports loaded (retry each second, give up after 30 s), then drop the forceloads.
+  const tag = `${O}_${slug}`, me = `@e[type=minecraft:marker,tag=${tag}]`;
+  const loads = [];
+  for (let j = 0; j < ty; j++) for (let i = 0; i < tx; i++) loads.push(`~${TILE * i} ~${TILE * j - 1} ~${TILE * i + TILE - 1} ~${TILE * j + TILE - 1}`);
+  const chunks = [];
+  for (let x = 0; x < m.sx; x += 16) for (let z = -1; z < m.sz - 1; z = z < 0 ? 0 : z + 16) chunks.push(`if loaded ~${x} ~ ~${z}`);
+  const fn = n => `blockshot:${slug}/${n}`;
   const main = [
-    `# Blockshot map art (${tx}x${ty} maps). Stand in the map tile for its top-left (north-west) map and run: /function blockshot:${slug}`,
+    `# Blockshot map art (${tx}x${ty} maps). Stand in the map square for its top-left (north-west) map and run: /function blockshot:${slug}`,
     `scoreboard objectives add ${O} dummy`,
     `scoreboard players set #128 ${O} 128`,
-    `summon minecraft:marker ~ ~ ~ {Tags:["${O}"]}`,
-    `execute as @e[type=minecraft:marker,tag=${O},limit=1,sort=nearest] run function blockshot:${slug}/place`,
-    `scoreboard players operation #x2 ${O} = #x ${O}`, `scoreboard players add #x2 ${O} ${m.sx - 1}`,
-    `scoreboard players operation #z2 ${O} = #z ${O}`, `scoreboard players add #z2 ${O} ${m.sz - 2}`,
-    `tellraw @s [{"text":"Blockshot map art placed: x ","color":"green"},{"score":{"name":"#x","objective":"${O}"}},{"text":" to "},{"score":{"name":"#x2","objective":"${O}"}},{"text":", z "},{"score":{"name":"#z","objective":"${O}"}},{"text":" to "},{"score":{"name":"#z2","objective":"${O}"}},{"text":". Hold an empty map inside ${tx * ty > 1 ? 'each 128x128 square' : 'it'} and use it."}]`,
+    `kill ${me}`,
+    `summon minecraft:marker ~ ~ ~ {Tags:["${tag}"]}`,
+    `execute as ${me} run function ${fn('snap')}`,
+    `scoreboard players set #try ${O} 0`,
+    `tellraw @s {"text":"Blockshot: loading the map area, the art appears in a few seconds...","color":"yellow"}`,
+    `schedule function ${fn('wait')} 1s`,
     '',
   ].join('\n');
-  const place = [
+  const snap = [
     `execute store result score #x ${O} run data get entity @s Pos[0]`,
     `execute store result score #z ${O} run data get entity @s Pos[2]`,
     ...corner('x'), ...corner('z'),
     `execute store result entity @s Pos[0] double 1 run scoreboard players get #x ${O}`,
     `execute store result entity @s Pos[2] double 1 run scoreboard players get #z ${O}`,
+    ...loads.map(l => `execute at @s run forceload add ${l}`), '',
+  ].join('\n');
+  const wait = [
+    `scoreboard players add #try ${O} 1`,
+    `execute as ${me} at @s ${chunks.join(' ')} run function ${fn('put')}`,
+    `execute if entity ${me} if score #try ${O} matches ..30 run schedule function ${fn('wait')} 1s`,
+    `execute if entity ${me} if score #try ${O} matches 31.. as ${me} run function ${fn('free')}`,
+    `execute if score #try ${O} matches 31.. run tellraw @a {"text":"Blockshot: the map area did not load, nothing was placed. Try again closer to the middle.","color":"red"}`,
+    '',
+  ].join('\n');
+  const free = [...loads.map(l => `execute at @s run forceload remove ${l}`), 'kill @s', ''].join('\n');
+  const put = [
     ...ts.map((t, k) => `execute at @s run place template blockshot:${slug}/t${k} ~${t.o[0]} ~${t.o[1]} ~${t.o[2] - 1}`),
-    'kill @s', '',
+    `scoreboard players operation #x2 ${O} = #x ${O}`, `scoreboard players add #x2 ${O} ${m.sx - 1}`,
+    `scoreboard players operation #z2 ${O} = #z ${O}`, `scoreboard players add #z2 ${O} ${m.sz - 2}`,
+    `tellraw @a [{"text":"Blockshot map art placed: x ","color":"green"},{"score":{"name":"#x","objective":"${O}"}},{"text":" to "},{"score":{"name":"#x2","objective":"${O}"}},{"text":", z "},{"score":{"name":"#z","objective":"${O}"}},{"text":" to "},{"score":{"name":"#z2","objective":"${O}"}},{"text":". Hold an empty map inside ${tx * ty > 1 ? 'each 128x128 square' : 'it'} and use it."}]`,
+    `function ${fn('free')}`, '',
   ].join('\n');
   const mcmeta = { pack: {
     description: `Blockshot map art ${slug} - run /function blockshot:${slug}`,
@@ -170,9 +195,9 @@ export async function mapDatapack(m, { name = 'map art' } = {}) {
     min_format: PACK_MIN, max_format: PACK_MAX,
   } };
   const files = [{ name: 'pack.mcmeta', data: JSON.stringify(mcmeta, null, 2) }];
-  for (const [fn, st] of [['functions', 'structures'], ['function', 'structure']]) {
-    files.push({ name: `data/blockshot/${fn}/${slug}.mcfunction`, data: main });
-    files.push({ name: `data/blockshot/${fn}/${slug}/place.mcfunction`, data: place });
+  for (const [dir, st] of [['functions', 'structures'], ['function', 'structure']]) {
+    files.push({ name: `data/blockshot/${dir}/${slug}.mcfunction`, data: main });
+    for (const [n, data] of Object.entries({ snap, wait, put, free })) files.push({ name: `data/blockshot/${dir}/${slug}/${n}.mcfunction`, data });
     nbts.forEach((b, k) => files.push({ name: `data/blockshot/${st}/${slug}/t${k}.nbt`, data: b, store: true }));
   }
   return zip(files);

@@ -16,13 +16,17 @@ def ok(cond, msg):
     return cond
 
 def run_place(z, slug, fn, st, pos):
-    """Run <slug>/place.mcfunction as a marker summoned at pos; returns {(x,y,z): block id}."""
-    sc, marker, world = {'#128': 128}, list(pos), {}
-    for line in z.read(f'data/blockshot/{fn}/{slug}/place.mcfunction').decode().splitlines():
+    """Run <slug>/snap then <slug>/put as a marker summoned at pos (what the game does once the area is
+    loaded). Returns ({(x,y,z): block id}, forceloaded chunks, chunks the wait function checks)."""
+    sc, marker, world, forced, checked = {'#128': 128}, list(pos), {}, set(), set()
+    lines = [l for n in ('snap', 'put') for l in z.read(f'data/blockshot/{fn}/{slug}/{n}.mcfunction').decode().splitlines()]
+    mx = lambda: (math.floor(marker[0]), math.floor(marker[2]))
+    wait = z.read(f'data/blockshot/{fn}/{slug}/wait.mcfunction').decode()
+    for line in lines:
         if m := re.fullmatch(r'execute store result score (#\w+) bs_map run data get entity @s Pos\[(\d)\]', line):
             sc[m[1]] = math.floor(marker[int(m[2])])
         elif m := re.fullmatch(r'scoreboard players (add|remove) (#\w+) bs_map (-?\d+)', line):
-            sc[m[2]] += int(m[3]) * (1 if m[1] == 'add' else -1)
+            sc[m[2]] = sc.get(m[2], 0) + int(m[3]) * (1 if m[1] == 'add' else -1)
         elif m := re.fullmatch(r'scoreboard players operation (#\w+) bs_map (/=|\*=) (#\w+) bs_map', line):
             sc[m[1]] = sc[m[1]] // sc[m[3]] if m[2] == '/=' else sc[m[1]] * sc[m[3]]  # Python // = floorDiv
         elif m := re.fullmatch(r'execute store result entity @s Pos\[(\d)\] double 1 run scoreboard players get (#\w+) bs_map', line):
@@ -35,9 +39,16 @@ def run_place(z, slug, fn, st, pos):
             for b in t['blocks']:
                 x, y, zz = (int(v) for v in b['pos']); key = (base[0] + x, base[1] + y, base[2] + zz)
                 ok(key not in world, f'overlap {key}'); world[key] = pal[int(b['state'])]
-        elif line == 'kill @s' or not line: pass
+        elif m := re.fullmatch(r'execute at @s run forceload add ~(-?\d+) ~(-?\d+) ~(-?\d+) ~(-?\d+)', line):
+            x0, z0 = mx(); a, b, c, e = (int(v) for v in m.groups())
+            ok(((c - a) // 16 + 2) * ((e - b) // 16 + 2) <= 256, 'forceload over 256 chunks')
+            forced |= {(cx, cz) for cx in range((x0 + a) >> 4, ((x0 + c) >> 4) + 1) for cz in range((z0 + b) >> 4, ((z0 + e) >> 4) + 1)}
+        elif line.startswith(('scoreboard players operation #x2', 'scoreboard players operation #z2', 'scoreboard players add #x2', 'scoreboard players add #z2', 'tellraw', 'function blockshot:')) or not line: pass
         else: ok(False, f'unknown line {line}')
-    return world
+    x0, z0 = mx()
+    checked = {((x0 + int(a)) >> 4, (z0 + int(b)) >> 4) for a, b in re.findall(r'if loaded ~(-?\d+) ~ ~(-?\d+)', wait)}
+    ok(f'function blockshot:{slug}/put' in wait, 'wait calls put')
+    return world, forced, checked
 
 def draw_map(world, cx, cz):
     """MapItem.update at scale 0 for the map whose top-left is (cx, cz): bytes[x + z*128]."""
@@ -64,10 +75,12 @@ def check(case):
     meta = json.loads(z.read('pack.mcmeta'))['pack']; ok(meta['pack_format'] == 15 and meta['max_format'] >= 121, f'{case} mcmeta')
     for fn, st in (('functions', 'structures'), ('function', 'structure')):
         main = z.read(f'data/blockshot/{fn}/{slug}.mcfunction').decode()
-        ok(f'function blockshot:{slug}/place' in main, f'{case} main calls place')
+        ok(f'function blockshot:{slug}/snap' in main and f'schedule function blockshot:{slug}/wait' in main, f'{case} main calls snap + wait')
         # runner spots: inside, exactly on a tile's first block, on its last block, negative, fractional
         for pos in [(0.5, -60.0, 0.5), (-64.0, 70.0, -64.0), (63.99, 5.0, 63.99), (-65.0, -60.0, 191.5), (-1000.3, 64.0, -1300.7)]:
-            world = run_place(z, slug, fn, st, pos)
+            world, forced, checked = run_place(z, slug, fn, st, pos)
+            used = {(x >> 4, zz >> 4) for x, _, zz in world}
+            ok(used <= forced and used <= checked, f'{case} chunks: {len(used - forced)} not forceloaded, {len(used - checked)} not checked before placing')
             cx = math.floor((pos[0] + 64) / 128) * 128 - 64; cz = math.floor((pos[2] + 64) / 128) * 128 - 64  # MapItemSavedData.createFresh
             fy = math.floor(pos[1])
             ok(min(k[1] for k in world) == fy, f'{case} bottom at feet {pos}')

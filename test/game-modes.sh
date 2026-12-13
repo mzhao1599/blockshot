@@ -93,12 +93,13 @@ if [ -z "$SKIP_MAPS" ]; then
 fi  # creative keeps the empty map in hand and drops the drawn one elsewhere
 feed "$W/mapcmds.txt"; wait_for 'BSMAPSAVED' 900; sleep 5
 MOK=$(grep -o 'ok has [0-9]* \[bsm\]' "$W/log.txt" | tail -1 | awk '{print $3}' || true)
-BAD=$(grep -c 'BSFAIL' "$W/log.txt" || true)
+BAD=$(grep -cE 'BSFAIL|map area did not load' "$W/log.txt" || true)
 PACKERR=$(grep -iE "failed to (load|parse)|couldn't load|unknown function|incompatible|error.*(blockshot|bs_)" "$W/log.txt" | grep -v BSFAIL || true)
 echo "packs: $(grep -o 'There are [0-9]* data pack.*' "$W/log.txt" | tail -1)"
 echo "mural+ground checks: ok=$OK expected=$EXPECT"
 echo "map-art block checks: ok=$MOK expected=$MEXPECT failures=$BAD"
 [ -n "$PACKERR" ] && { echo "pack errors:"; echo "$PACKERR" | head -20; }
-grep 'BSFAIL' "$W/log.txt" | head -10 || true
+grep -E 'BSFAIL|did not load' "$W/log.txt" | head -10 || true
+grep -E 'map art placed|forceloaded|No chunks' "$W/log.txt" | sed 's/.*INFO\]: //' | head -12 || true
 MAPRC=0; [ -n "$SKIP_MAPS" ] && echo "maps: skipped (SKIP_MAPS)" || "$PY" test/check_mapdat.py "$W/world" "$W/exports" || MAPRC=1
 if [ "${OK:-0}" = "$EXPECT" ] && [ "${MOK:-0}" = "$MEXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ] && [ $MAPRC = 0 ]; then echo "GAME PASS"; else exit 1; fi
