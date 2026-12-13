@@ -114,6 +114,7 @@ worker.onmessage = ({ data: r }) => {
     performance.measure('blockshot:build', { start: sentAt, detail: { ...r.ms, main: performance.now() - t0, tris: r.mesh.idx.length / 3 } });
     if (!performance.getEntriesByName('blockshot:first-build').length) firstBuild(); // W6
   }
+  else if (r.id >= validFrom && S.song) S.stale = true; // dropped for song mode: build again on the way back
   if (dirty) rebuild();
 };
 const STOPPED = 'The block builder stopped (a file failed to load, or Blockshot was just updated). Reload the page to try again.';
