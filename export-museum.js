@@ -302,7 +302,7 @@ export const museumMcpackInfo = items => {
   return { file: `blockshot-${slug}.mcpack`, command: `/function blockshot/${slug}`, steps: [
     'Open the .mcpack file (tap it on a phone or tablet, double-click on Windows). Minecraft opens and says the import worked.',
     'Edit your world (or create one): Behavior Packs > Available > activate "Blockshot museum". In Game settings turn Cheats ON.',
-    `Stand on open flat ground, look that way, and type /function blockshot/${slug}`,
+    `Stand on open flat ground (land first if you are flying: the museum is placed from a marker that falls to the ground while the area loads), look that way, and type /function blockshot/${slug}`,
     'Xbox, PlayStation and Switch can\'t open pack files. Import it on a phone or PC, then play that world on a Realm.',
     ...museumNeeds(items).javaOnly ? [JAVA_ONLY_NOTE] : [],
   ] };

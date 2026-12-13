@@ -24,7 +24,7 @@ if (html.split('const RELEASE = false;').length !== 2) die('index.html must hold
 // What ships: every file of the repo (tracked or new, minus .gitignore'd), except dev-only folders and docs.
 const SKIP = /^(test|tools|dist|test-out|node_modules)\/|^\.|\/\.|\.md$|^index\.html$/;
 let files;
-try { files = execFileSync('git', ['-C', SRC, 'ls-files', '-co', '--exclude-standard'], { encoding: 'utf8' }).split('\n').filter(Boolean); }
+try { files = execFileSync('git', ['-C', SRC, 'ls-files', '-co', '--exclude-standard'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean); }
 catch { files = (function walk(d) { return readdirSync(join(SRC, d)).flatMap(f => statSync(join(SRC, d, f)).isDirectory() ? walk(posix.join(d, f)) : [posix.join(d, f)]); })(''); }
 files = files.filter(f => !SKIP.test(f) && existsSync(join(SRC, f))).sort();
 if (!files.includes('app.js') || !files.includes('pipeline.worker.js')) die('app.js / pipeline.worker.js missing from ' + SRC);
@@ -61,8 +61,9 @@ if (existsSync(dest)) {
   console.log(`r/${VERSION}/ already released with these exact files; index.html rewritten`);
 } else renameSync(tmp, dest);
 
-// Host files: cache rules for Netlify / Cloudflare Pages (_headers), and .nojekyll so GitHub Pages serves every file.
-writeFileSync(join(OUT, '_headers'), `/\n  Cache-Control: no-cache\n/index.html\n  Cache-Control: no-cache\n/r/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
+// Host files: cache and isolation rules for Netlify / Cloudflare Pages (_headers), and .nojekyll so GitHub Pages serves every file.
+const ISO = '  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: credentialless\n'; // threaded WASM (HOSTING.md)
+writeFileSync(join(OUT, '_headers'), `/*\n${ISO}/\n  Cache-Control: no-cache\n/index.html\n  Cache-Control: no-cache\n/r/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
 writeFileSync(join(OUT, '.nojekyll'), '');
 writeFileSync(join(OUT, '.index.html.tmp'), page);
 renameSync(join(OUT, '.index.html.tmp'), join(OUT, 'index.html')); // the switch to the new release, last

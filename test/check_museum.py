@@ -7,6 +7,7 @@
 # the build stands on the pedestal (y 1) one row further in; the next row starts 4 behind the deepest pedestal.
 # Sign: on a polished andesite block, centred on its build (x = sx // 2), text facing the player.
 # usage: python check_museum.py <outdir>
+import packmin
 import gzip, io, json, re, sys, zipfile, nbtlib
 
 GAP, ROW_MAX, GAP_X, AISLE = 2, 200, 3, 4
@@ -62,7 +63,7 @@ def plain(v): return {str(k): (str(x) if isinstance(x, str) else int(x)) for k, 
 def java(d, exp, hx, cells, titles):
     z = zipfile.ZipFile(f'{d}/museum.datapack.zip'); ok(z.testzip() is None, 'zip crc')
     meta = json.loads(z.read('pack.mcmeta'))['pack']
-    ok(meta['pack_format'] == 15 and meta['supported_formats'] == {'min_inclusive': 15, 'max_inclusive': meta['max_format']} and meta['min_format'] == 15, f'mcmeta {meta}')
+    ok(packmin.check(meta, [v[3] for v in exp['vox']]), f'mcmeta {meta}')  # w5b-infra: pack format per the blocks placed
     slug, names, texts = exp['slug'], set(z.namelist()), {}
     for fn, st in (('functions', 'structures'), ('function', 'structure')):
         main = z.read(f'data/blockshot/{fn}/{slug}.mcfunction').decode()

@@ -4,6 +4,7 @@
 # where each voxel should land: front toward the player, image left on their left, 2 blocks ahead, centred.
 # usage: python check_game.py <outdir> [case ...]
 import gzip, io, json, re, sys, uuid, zipfile, nbtlib
+import packmin  # w5b-infra: pack format per the blocks placed
 
 GAP = 2
 FACE = {'n': ((0, -1), (1, 0)), 's': ((0, 1), (-1, 0)), 'e': ((1, 0), (0, 1)), 'w': ((-1, 0), (0, -1))}
@@ -44,8 +45,7 @@ def plain(v):
 def java(d, case, exp):
     z = zipfile.ZipFile(f'{d}/{case}.datapack.zip'); ok(z.testzip() is None, f'{case} zip crc')
     meta = json.loads(z.read('pack.mcmeta'))['pack']
-    ok(meta['pack_format'] == 15 and meta['min_format'] == 15 and meta['supported_formats']['min_inclusive'] == 15
-       and meta['max_format'] >= 121 and meta['supported_formats']['max_inclusive'] == meta['max_format'], f'{case} mcmeta {meta}')
+    ok(packmin.check(meta, [v[3] for v in exp['vox']]), f'{case} mcmeta {meta} (blocks need >= {packmin.need([v[3] for v in exp["vox"]])})')  # w5b-infra
     slug = exp['slug']; names = set(z.namelist()); n_tiles = 0
     for fn, st in (('functions', 'structures'), ('function', 'structure')):
         main = z.read(f'data/blockshot/{fn}/{slug}.mcfunction').decode()
