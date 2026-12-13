@@ -66,7 +66,9 @@ const ev = async (c, expr) => {
 };
 const until = async (c, expr, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await ev(c, expr)) return true; await sleep(100); } throw new Error('timeout: ' + expr); };
 const shot = async (c, file, full = false) => {
-  const r = await c.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: full });
+  // full page: from the top with an explicit clip (a scrolled page captured beyond the viewport repeats the viewport)
+  const clip = full ? await ev(c, `scrollTo(0, 0), new Promise(r => requestAnimationFrame(() => r({ x: 0, y: 0, width: innerWidth, height: document.documentElement.scrollHeight, scale: 1 })))`) : undefined;
+  const r = await c.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: full, ...(clip && { clip }) });
   writeFileSync(file, Buffer.from(r.data, 'base64')); console.log('saved', file);
 };
 const SIZES = { phone: { w: 375, h: 812, mobile: true }, desktop: { w: 1280, h: 800, mobile: false } };
