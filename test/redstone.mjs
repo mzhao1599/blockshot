@@ -90,6 +90,8 @@ for (const [name, song, opts] of songs) {
     'repeater turned around': mm => { const b = own(mm, findIdx(mm, b => b.kind === 'repeater')); b.java.props.facing = { east: 'west', west: 'east', north: 'south', south: 'north' }[b.java.props.facing]; },
     'block above a note': mm => { const p = mm.notes.find(n => n.y === 1); mm.grid[((2 * mm.sz + p.z) * mm.sx) + p.x] = mm.grid[((1 * mm.sz + mm.start.z) * mm.sx) + mm.start.x]; },
     'wrong instrument block': mm => { const p = mm.notes.find(n => n.y === 1); const q = ((0 * mm.sz + p.z) * mm.sx) + p.x; mm.grid[q] = mm.grid[((1 * mm.sz + mm.start.z) * mm.sx) + mm.start.x]; },
+    'sign with nothing under it': mm => { const s = mm.sign; mm.grid[((s.y - 1) * mm.sz + s.z) * mm.sx + s.x] = -1; },
+    'button with nothing under it': mm => { const s = mm.button; mm.grid[((s.y - 1) * mm.sz + s.z) * mm.sx + s.x] = -1; },
   };
   for (const [name, f] of Object.entries(faults)) { const mm = clone(); f(mm); ok(checkPlays(mm, a.events).length > 0, `planted fault caught: ${name}`); }
 }

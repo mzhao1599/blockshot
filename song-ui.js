@@ -75,7 +75,7 @@ export function mountSong({ slot }) {
       const a = arrange(notes), m = layoutMachine(a, { title });
       S.a = a; S.m = m; S.title = title;
       const notesL = describe(a);
-      if (m.cut) notesL.push(`The machine had to stop after ${m.ticks * TICK} s to stay within ${m.sx} × ${m.sz} blocks (${m.cut} later steps left out).`);
+      if (m.cut) notesL.push(`The machine had to stop after ${(m.ticks * TICK).toFixed(1)} s to stay within ${m.sx} × ${m.sz} blocks (${m.cut} later steps left out).`);
       if (m.dropped) notesL.push(`${m.dropped} notes left out where a step had no free spot.`);
       if (m.late) notesL.push(`${m.late} steps play up to ${m.lateMax * TICK} s late at row turns.`);
       msg(`"${title}": ${m.notes.length} note blocks, ${seconds(m).toFixed(1)} s, ${m.sx} × ${m.sy} × ${m.sz} blocks.`, notesL);

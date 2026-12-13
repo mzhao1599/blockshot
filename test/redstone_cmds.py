@@ -149,7 +149,7 @@ system.afterEvents.scriptEventReceive.subscribe(e => {
     if (e.id === 'bs:dump') {
       for (const ph of [1, 2]) console.warn(`BSPLAY ${ph} ${JSON.stringify(got[ph])}`);
       const ins = {};
-      for (const [k, x, y, z] of PTS) { const b = dim().getBlock({ x, y: y - 1, z }); ins[k] = b?.getComponent('minecraft:instrument_sound')?.getInstrumentName() ?? null; }
+      for (const [k, x, y, z] of PTS) { const b = dim().getBlock({ x, y: y - 1, z }); ins[k] = b?.getComponent('minecraft:instrument_sound')?.getInstrumentName('Up') ?? null; // the face of the block below that touches the note block }
       console.warn(`BSINST ${JSON.stringify(ins)}`);
       console.warn(`BSMISSING ${missing}`);
     }

@@ -86,7 +86,7 @@ else:
     fails = sorted(set(re.findall(r'F:(\w+):(\w+):(-?\d+),(-?\d+),(-?\d+)', log)))
     rows = [f'{k}:{ok.get(tuple(k.split(":")))}/{n}' for k, n in X['expect'].items()]
     verdict(all(ok.get(tuple(k.split(':'))) == n for k, n in X['expect'].items()) and not fails, 'blocks and states: ' + ' '.join(rows) + (f' wrong e.g. {fails[:4]}' if fails else ''))
-    errs = [l for l in log.splitlines() if re.search(r'\b(ERROR|WARN)\b', l) and not re.search(r'\[Scripting\] BS[A-Z]+\b|No targets matched|[Tt]elemetry|Content logging', l)]
+    errs = [l for l in log.splitlines() if re.search(r'\b(ERROR|WARN)\b', l) and not re.search(r'\[Scripting\] BS(PLAY|INST|BTN|RUN|DONE|MISSING)\b|No targets matched|[Tt]elemetry|Content logging', l)]
     verdict(not errs, f'server errors/warnings: {len(errs)}' + (f' e.g. {[e[:160] for e in errs[:3]]}' if errs else ''))
 
 # ---------- 2. playing ----------
@@ -137,14 +137,14 @@ for c, cp in enumerate(X['copies']):
         got, wrong_inst, pitchless = Counter(), [], 0
         for (t, note, ins), n in obs:
             rel = (t - t0) // 2
-            if ins is None: ins = n['inst']
+            if ins is None: ins = n['inst']; pitchless += 1  # no game reading: counts as unproven
             if note is None: note = n['note']; pitchless += 1
             if ins in ('basedrum', 'snare', 'hat'): got[(rel, 'drum:' + ins)] += 1
             else:
                 got[(rel, BASE[ins] + note)] += 1
                 if (rel, BASE[ins] + note) in fam and ins not in fam[(rel, BASE[ins] + note)]: wrong_inst.append((rel, ins))
         missing, extra = want - got, got - want
-        src = '' if not pitchless else f' ({pitchless} pitches from the export, not the game)'
+        src = '' if not pitchless else f' ({pitchless} pitch/instrument values from the export, not the game)'
         verdict(not missing and not extra and not offgrid and not wrong_inst and not pitchless,
                 f'{cp["case"]} {cp["spot"]} press {ph}: {sum(got.values())} notes over {max(t for t, _ in got)} ticks vs the .mid: '
                 f'missing {sorted(missing.elements())[:4]} extra {sorted(extra.elements())[:4]} off-grid {len(offgrid)} wrong-instrument {wrong_inst[:3]}{src}')
