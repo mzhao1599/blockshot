@@ -1,6 +1,7 @@
 // Checks guide.js: page/section counts and that every block is accounted for, from the emitted HTML.
 import { BLOCKS } from '../core.js';
 import { buildGuide, pack } from '../guide.js';
+import { OCC, HALF, stairCode, SLAB_BOTTOM, SLAB_TOP } from '../shapes.js';
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const make = (sx, sy, sz, fill, kinds) => {
   const grid = new Int16Array(sx * sy * sz).fill(-1), counts = new Map(); let total = 0;
@@ -58,4 +59,14 @@ check('big 160x120x40', make(160, 120, 40, 0.55, 40));
   const B2 = perm.map(i => BLOCKS[i]), inv = new Map(perm.map((old, nw) => [old, nw]));
   const m2 = { ...m, grid: m.grid.map(b => b < 0 ? -1 : inv.get(b)) };
   ok(buildGuide(m, BLOCKS).html === buildGuide(m2, B2).html, 'palette reorder changes nothing (keyed by id)'); }
+// w5c: half blocks are drawn per quarter from above (lighter = bottom half only, darker = top half only)
+{ const b = HALF.findIndex(h => h), m = make(6, 2, 4, 0, 1);
+  const shape = new Uint8Array(m.grid.length), codes = [SLAB_BOTTOM, SLAB_TOP, stairCode(0, 0), stairCode(1, 1), stairCode(2, 0, 3), 0];
+  let want = { lo: 0, hi: 0 }; m.counts = new Map([[b, 0]]);
+  codes.forEach((s, x) => { const i = x; m.grid[i] = b; shape[i] = s; m.total++; m.counts.set(b, m.counts.get(b) + 1);
+    for (let q = 0; q < 4; q++) { const l = OCC[s] >> q & 1, h = OCC[s] >> (4 + q) & 1; if (l !== h) l ? want.lo++ : want.hi++; } });
+  m.shape = shape;
+  const h = buildGuide(m, BLOCKS).html, quarters = k => ((h.match(new RegExp(`class="${k}" d="([^"]*)"`)) || [, ''])[1].match(/h5v5h-5z/g) || []).length;
+  ok(quarters('lo') === want.lo && quarters('hi') === want.hi && want.lo > 0 && want.hi > 0, `half-block quarters drawn: ${quarters('lo')}/${want.lo} bottom-only, ${quarters('hi')}/${want.hi} top-only`);
+  ok(/▄/.test(h) && /▀/.test(h) && /▲N/.test(h) && /▼E/.test(h), 'legend shape tags for slabs and stairs'); }
 process.exit(bad ? 1 : 0);

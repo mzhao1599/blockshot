@@ -1,22 +1,21 @@
-// "Song -> note blocks" panel (W13): drop a MIDI file or an audio clip, hear a preview of what the machine will
+// "Song -> note blocks" mode (W13): drop a MIDI file or an audio clip, hear a preview of what the machine will
 // play, see the machine in 3D, download it for Java or Bedrock, plus a material list and a printable guide.
-// Mounted by one marked hook in app.js into #slot-song. All song logic: song.js; layout: redstone.js;
+// Mounted by one marked hook in app.js: controls into #slot-song, the machine into the page's main 3D view
+// (only while app.js has song mode on: activate/deactivate), downloads into the export sheet, the build guide
+// below the app. All song logic: song.js; layout: redstone.js;
 // game files: export-redstone.js. Audio transcription: Spotify Basic Pitch (Apache-2.0 code and weights),
 // loaded from the CDN only when someone drops an audio file.
 import { parseMidi, writeMidi, arrange, describe, EXAMPLES, INSTRUMENTS, MAX_SECONDS, TICK } from './song.js';
 import { layoutMachine, materials, viewModel, machineMesh, seconds } from './redstone.js';
 import { exportMachineDatapack, exportMachineMcpack, machineLitematic, machineSchem, machineInfo, machineSlug } from './export-redstone.js';
-import { createView } from './view3d.js';
 import { stacks } from './core.js';
 
 const BP = 'https://cdn.jsdelivr.net/npm/@spotify/basic-pitch@1.0.1';
-const CSS = `#song .songGrid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px}
-@media(max-width:820px){#song .songGrid{grid-template-columns:minmax(0,1fr)}}
-#song aside{display:flex;flex-direction:column;gap:12px}
-#songView{position:relative;background:var(--sky);border-radius:12px;overflow:hidden;height:min(56vh,520px);min-height:320px}
-#songView canvas{display:block;width:100%;height:100%;touch-action:none}
-#songStats{position:absolute;left:12px;bottom:10px;background:light-dark(#ffffffd9,#0b1620d9);padding:6px 10px;border-radius:8px;font-size:14px}
-#songMsg,#song small{color:var(--mute);font-size:14px;display:block}
+const CSS = `#song{display:flex;flex-direction:column;gap:12px}
+#songMsg,#song small,#songDl small,#songBelow small{color:var(--mute);font-size:14px;display:block}
+#songDl .row button small{display:block;font-size:12px;font-weight:400;line-height:1.2}
+#songDl .row button{min-height:52px;line-height:1.2}
+#songDl details summary{cursor:pointer;font-size:14px;color:var(--mute);padding:4px 0}
 #songMsg ul{margin:4px 0;padding-left:18px}
 #songHow{margin:6px 0;padding-left:20px;font-size:14px}
 #songMats{list-style:none;margin:0;padding:0}
@@ -25,46 +24,43 @@ const CSS = `#song .songGrid{display:grid;grid-template-columns:minmax(0,320px) 
 #songMats b{font-variant-numeric:tabular-nums}
 #songLayers{display:flex;flex-direction:column;gap:10px}
 #songLayers canvas{max-width:100%;border-radius:6px;background:var(--line);image-rendering:pixelated}
-#song .panel{margin-top:16px}`;
+`;
 const COLOR = { 'note block': '#623f2c', 'redstone repeater': '#a0a0a0', 'smooth stone': '#a0a0a0', 'oak button': '#a5864f', 'oak sign': '#a5864f',
   dirt: '#8a6346', 'oak planks': '#a5864f', pumpkin: '#c7771c', 'white wool': '#eaeded', clay: '#a1a7b4', 'gold block': '#f7d345', 'packed ice': '#8fb4fb',
   'bone block': '#e5e2d0', 'iron block': '#dddddd', 'emerald block': '#39ce63', 'hay block': '#a88d27', glowstone: '#b8976f', 'soul sand': '#544035',
   stone: '#7e7e7e', sand: '#dbcfa3', glass: '#c8e1e6' };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
-export function mountSong({ slot }) {
+// slot: controls. view: the page's 3D view (used only while active). stats: the view's caption element.
+// sheet: where the downloads go. below: where the materials and build-by-hand panels go.
+// Returns the test handle plus activate() (show the machine in the view; loads the first example if none yet),
+// deactivate() (stop the preview; the page takes the view back) and example(id).
+export function mountSong({ slot, view, stats, sheet, below }) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`);
-  const sec = document.createElement('section');
-  sec.className = 'wrap'; sec.id = 'song';
-  sec.style.display = 'block';
-  sec.innerHTML = `<h2>Song → note blocks</h2>
-<p style="margin:0 0 12px">Drop a song and get a redstone note-block machine. Build it in your world with one command, press its button, and it plays the song.</p>
-<div class="songGrid">
-<aside>
-  <div class="drop" id="songDrop" tabindex="0" role="button" aria-label="Choose or drop a song (MIDI or audio)">
-    <div><b>Drop a song</b>: a MIDI file (.mid), or a short audio clip (mp3, wav, m4a)</div>
+  const sec = document.createElement('div');
+  sec.id = 'song';
+  sec.innerHTML = `<p style="margin:0">Pick a song and get a redstone note-block machine. Place it in your world with one command, press its button, and it plays the song.</p>
+  <div class="row">${EXAMPLES.map(e => `<button data-ex="${e.id}" title="${esc(e.by)}" aria-pressed="false">${esc(e.title)}</button>`).join('')}</div>
+  <div class="drop" id="songDrop" tabindex="0" role="button" aria-label="Choose or drop your own song (MIDI or audio)">
+    <div><b>Your own song:</b> a MIDI file (.mid), or a short audio clip (mp3, wav, m4a)</div>
     <input type="file" id="songFile" accept=".mid,.midi,audio/*,audio/midi" hidden>
   </div>
-  <div class="row">${EXAMPLES.map(e => `<button data-ex="${e.id}" title="${esc(e.by)}">${esc(e.title)}</button>`).join('')}</div>
   <div id="songMsg" role="status">MIDI gives exact notes. Audio is turned into notes by a small AI model in your browser (first time: about 1 MB of model plus the TensorFlow.js library).</div>
   <div class="bar"><i id="songProg"></i></div>
-  <div class="row"><button class="go" id="songPlay" disabled>▶ Preview</button><button id="songStop" disabled>■ Stop</button></div>
-  <div class="row"><button class="go" id="songJava" disabled>Java datapack</button><button class="go" id="songBedrock" disabled>Bedrock .mcpack</button></div>
-  <div class="row"><button id="songLit" disabled>.litematic</button><button id="songSchem" disabled>.schem</button></div>
+  <div class="row"><button class="go" id="songPlay" disabled>▶ Hear it</button><button id="songStop" disabled>■ Stop</button></div>
+  <small>The preview uses simple synthesized tones, close to the note-block instruments.</small>`;
+  const dl = document.createElement('div');
+  dl.id = 'songDl'; dl.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+  dl.innerHTML = `<div class="row"><button class="go" id="songJava" disabled>Java<small>datapack, no mods</small></button><button class="go" id="songBedrock" disabled>Bedrock<small>.mcpack, phone or PC</small></button></div>
   <ol id="songHow" hidden></ol>
-  <small>The preview uses simple synthesized tones, close to the note-block instruments.</small>
-</aside>
-<div id="songView"><div id="songStats">Pick a song to see its machine</div></div>
-</div>
-<div class="songGrid">
-<div class="panel"><h2>Materials</h2><ul id="songMats"></ul></div>
-<div class="panel"><h2>Build it by hand</h2><div id="songGuideInfo"><small>Pick a song first.</small></div><div id="songLayers"></div>
-  <button id="songPrint" disabled style="margin-top:10px">Printable guide</button></div>
-</div>`;
-  slot.append(sec);
-  const $ = id => sec.querySelector('#' + id);
+  <details><summary>More formats</summary><div class="row"><button id="songLit" disabled>.litematic</button><button id="songSchem" disabled>.schem</button></div></details>
+  <button id="songPrint" disabled>Printable guide</button>`;
+  below.innerHTML = `<div class="panel"><h2>Materials</h2><ul id="songMats"></ul></div>
+<div class="panel"><h2>Build it by hand</h2><div id="songGuideInfo"><small>Pick a song first.</small></div><div id="songLayers"></div></div>`;
+  slot.append(sec); sheet.append(dl);
+  const $ = id => document.getElementById(id);
   const S = { m: null, a: null, title: '', ctx: null, playing: [] };
-  let view = null; // the 3D view starts when the first machine is ready (one more WebGL context only if used)
+  let active = false; // the page's view shows the machine only while song mode is on
   const msg = (html, list = []) => { $('songMsg').innerHTML = esc(html) + (list.length ? `<ul>${list.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''); };
   const prog = f => { $('songProg').style.width = (f * 100).toFixed(1) + '%'; };
 
@@ -84,6 +80,7 @@ export function mountSong({ slot }) {
   }
   async function useFile(f) {
     if (!f) return;
+    for (const b of sec.querySelectorAll('[data-ex]')) b.setAttribute('aria-pressed', 'false');
     const title = f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Song';
     const buf = new Uint8Array(await f.arrayBuffer());
     const isMidi = buf[0] === 0x4D && buf[1] === 0x54 && buf[2] === 0x68 && buf[3] === 0x64; // "MThd"
@@ -116,19 +113,23 @@ export function mountSong({ slot }) {
   file.addEventListener('change', () => useFile(file.files[0]));
   drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
-  sec.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => {
-    const ex = EXAMPLES.find(e => e.id === b.dataset.ex);
-    useNotes(parseMidi(writeMidi(ex.song)).notes, ex.title);
-  }));
+  drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); /* not also a photo drop */ drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
+  function example(id = EXAMPLES[0].id) {
+    const ex = EXAMPLES.find(e => e.id === id);
+    for (const b of sec.querySelectorAll('[data-ex]')) b.setAttribute('aria-pressed', String(b.dataset.ex === id));
+    return useNotes(parseMidi(writeMidi(ex.song)).notes, ex.title);
+  }
+  sec.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => example(b.dataset.ex)));
 
   // ---------- show ----------
+  function draw() { // the machine into the shared view
+    const m = S.m;
+    view.resetFraming(); view.setModel(viewModel(m), machineMesh(m)); view.setLayer(Infinity);
+    stats.textContent = `${S.title} · ${m.notes.length} note blocks · ${seconds(m).toFixed(1)} s · ${m.sx} × ${m.sy} × ${m.sz}`;
+  }
   function show() {
     const m = S.m;
-    view ??= createView($('songView'));
-    view.setModel(viewModel(m), machineMesh(m));
-    view.resetFraming?.(); view.frame();
-    $('songStats').textContent = `${m.sx} × ${m.sy} × ${m.sz} · ${m.notes.length} note blocks · ${seconds(m).toFixed(1)} s`;
+    if (active) draw();
     for (const id of ['songPlay', 'songJava', 'songBedrock', 'songLit', 'songSchem', 'songPrint']) $(id).disabled = false;
     $('songHow').hidden = true;
     const mats = materials(m);
@@ -237,5 +238,9 @@ export function mountSong({ slot }) {
 <h2>How to read the pictures</h2><ul>${GUIDE_TEXT.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${imgs}</body>`);
     w.document.close(); w.print?.();
   });
-  return { useNotes, useFile, get machine() { return S.m; }, get arrangement() { return S.a; } };
+  return {
+    useNotes, useFile, example, get machine() { return S.m; }, get arrangement() { return S.a; },
+    activate() { active = true; if (S.m) draw(); else example(); },
+    deactivate() { active = false; stop(); },
+  };
 }

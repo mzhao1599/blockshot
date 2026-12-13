@@ -40,12 +40,14 @@ The same inline script is the page-wide safety net: any uncaught error or reject
 
 Each is a `<div>` with `display:contents`, so it adds no box and no gap; render your own markup into it with `append`.
 
-- `#slot-input` – photo drop zone and sample button
-- `#slot-controls` – sliders, palette, solid back
-- `#slot-export` – "Get it into Minecraft" (ingame.js, prepended), then `#guideRow` (printable guide button)
-- `#slot-share` – empty; share lane (end of the left column)
-- `#slot-gallery` – empty; between the main view and the panels below
-- `#slot-below` – shopping list + layer guide section
+Page shape (w5c): a top switch `[name=topMode]` (photo | song; `body.song` while song) over one shared 3D view; under it the example strip (gallery.js, after `#view`), then `#actions` (`#getIt` "Get it into Minecraft", `#shareBtn`, `#hearBtn` in song mode), status and bar. The aside holds `#photoPanel` (Build-as, size chips `[name=size]` 24/64/96/160 driving `#w`, `details#fine` "Fine-tune" with the sliders) or `#songPanel`. Exports live in `<dialog id="sheet">` with `data-show` game | share | song.
+
+- `#slot-input` – photo drop zone (inside `#photoPanel`)
+- `#slot-controls` – Build-as, size chips, Fine-tune (sliders, palette, solid back)
+- `#slot-export` – in the sheet's game section: "Get it into Minecraft" (ingame.js, prepended), then "Also" with `#guideRow` (printable guide, museum)
+- `#slot-share` – in the sheet's share section (share.js)
+- `#slot-song` – in `#songPanel`: song-ui.js controls; its downloads go to `#sheetSong`, its lists to `#songBelow`
+- `#slot-below` – `#photoBelow` (shopping list + layer guide; the 2D layer view marks half blocks per quarter) and `#songBelow`
 
 ## Voxel model
 
@@ -141,7 +143,7 @@ Each applied build records `performance.measure('blockshot:build', { detail: { m
 - `song.js` (pure): `parseMidi(bytes)` -> `{ notes: [{ t, dur, pitch, vel, ch, prog, track }] }` (own parser: format 0/1, running status, tempo map); `writeMidi({ bpm, tracks })`; `arrange(notes)` -> `{ events: [{ tick, notes: [{ inst, note, pitch }] }], speed, seconds, cut, dropped, folded }`: tempo fitted to the 0.1 s repeater grid, instrument by GM program (each track moved by whole octaves into its instrument's 2-octave range), drums on channel 10, at most 3 notes a step, at most 90 s. `INSTRUMENTS` (instrument -> base pitch, block under it; proven in game), `EXAMPLES` (public-domain songs written note by note).
 - `redstone.js` (pure): `layoutMachine(arrange(...), { title })` -> machine `{ sx, sy:3, sz, grid (index into blocks, -1 air), blocks: [{ java:{name,props}, bedrock:{name,states}, item, kind }], notes, start, button, sign, path, ticks, late, dropped, cut }`. Dust-free: a snake of repeaters and solid "hub" blocks 1 above the ground, rows 4 apart; each step's hub powers up to 2 side note blocks + 1 on top; corners are solid; button on the start block, sign in front. Footprint <= 64 x 64. `viewModel(m)` (palette grid for view3d, `lie`), `machineMesh(m)` (thin repeaters/button/sign), `materials(m)`.
 - `export-redstone.js`: `exportMachineDatapack`, `exportMachineMcpack` (Bedrock note pitch in a `Music` block entity, states turned per facing), `machineLitematic`, `machineSchem`, `machineInfo` (steps). Same dispatcher/placement as photo builds.
-- `song-ui.js`: `mountSong({ slot })` renders the "Song -> note blocks" section into `#slot-song` (its own view3d instance); audio is transcribed with Spotify Basic Pitch (Apache-2.0 code + weights) loaded from jsDelivr only when an audio file is dropped. Test handle `window.blockshotSong`.
+- `song-ui.js`: `mountSong({ slot, view, stats, sheet, below })` renders controls into `slot`, downloads into `sheet`, lists into `below`, and draws into the page's shared `view` only between `activate()` and `deactivate()` (app.js `setTop`; app.js drops its own builds while `S.song`). Returns `{ useNotes, useFile, example, machine, arrangement, activate, deactivate }`. Imported when idle after first paint, or on the first switch; audio is transcribed with Spotify Basic Pitch (Apache-2.0 code + weights) loaded from jsDelivr only when an audio file is dropped. Test handle `window.blockshotSong`.
 - Tests: `node test/redstone.mjs` (parser, quantize, layout, an independent redstone simulation `test/redstone-sim.mjs`, planted faults); real game: `test/game-redstone-java.sh`, `test/game-redstone-bedrock.sh` (place 5 ways, check every block/state, press the real button twice, compare the notes played per tick with the .mid).
 
 ## gamever.js (w5b-infra: "My Minecraft")
@@ -151,3 +153,10 @@ Each applied build records `performance.measure('blockshot:build', { detail: { m
 - core.js `paletteFor(preset, t)` registers `'<preset>@<t>'` in `PALETTES` (so every palette-keyed cache keys by target). Plain preset keys still mean Java 1.20.1.
 - Exports read the model, never the picker: export-common `modelNeeds(m)` -> `{ java, javaOnly, pack }` from the cells (blocks and half blocks). Java datapacks (photo, museum, map art) declare `pack_format`/`min_format` = `pack` (15 / 48 / 61 / 121, max 129) through export-java `packMeta`; the steps say "Works on Java <java> and newer". Bedrock steps add `JAVA_ONLY_NOTE` when `javaOnly`. DataVersion stays 3465 (1.20.1) everywhere; the game upgrades it (proven on 1.20.1, 1.21.1 and 26.3 servers).
 - The picker is one marked block in app.js, in front of "Blocks to use"; live.js sends the same `target`.
+
+## gallery.js / guide.js / browser harness (w5c)
+
+- `gallery.js`: `ITEMS` carry `what` (share title word), `mode` (Build-as for the example) and `mask` (a baked subject mask `gallery/<id>-mask.png`, grey = alpha, 16 levels; `decodeMask` gives `{ canvas, box }` like cutout.js `toMask`, box where alpha > 127). Masked examples show as statues. The strip's second card is the song (`onSong`). Re-bake masks with `node test/browser.mjs masks <url> <outdir>` (in-page cutout model; taps for trulli/basilica).
+- `guide.js`: denser pages (cells 2.3 mm, 2.1 mm to keep a layer whole; legend beside the grid when it is too wide). Half-block cells mark the filled quarters (lower half: light with a dark slash; upper half: dark with a light slash) and the legend leads with a shape tag (▄ ▀ ▲N ▼N; full state name in `title`).
+- `test/browser.mjs` (headless Chrome over CDP, no download completes): `timing` / `warm` (first paint via the `blockshot:*` performance marks), `shots` (proof screenshots at 375x812 and 1280x800; `PHOTO=<jpg>` builds an own photo through the real file input), `og` (og.png), `songthumb`, `model`, `masks`.
+- `test/meta.mjs`: the OG/Twitter image and url hosts match `SITE_URL` in config.js, og.png is 1200x630. Change both when the domain is set.
