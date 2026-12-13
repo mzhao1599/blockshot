@@ -76,7 +76,8 @@ function pixels(W, H) {
 const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION (MODULES.md)
 let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0, sentDepth = false;
 function rebuild() {
-  if (!S.img || live.on || S.song) return; // the live mirror (live.js) or song mode owns the view while on
+  if (S.song) { S.stale = true; return; } // song mode owns the view; build when it hands it back
+  if (!S.img || live.on) return; // the live mirror (live.js) owns the view while on
   if (stopped) return status(STOPPED);
   if (inFlight) { dirty = true; return; }
   dirty = false;
@@ -107,7 +108,7 @@ worker.onmessage = ({ data: r }) => {
     const lr = $('layerR'); lr.max = S.m.sy;
     if (wasTop) S.layer = S.m.sy;
     lr.value = Math.min(S.layer, S.m.sy);
-    view.setModel(S.m, r.mesh); view.setLayer(S.layer);
+    S.mesh = r.mesh; view.setModel(S.m, r.mesh); view.setLayer(S.layer);
     drawMats(); drawLayer(); drawMap(r.map); // w10-modes
     share.setReady(sentDepth || S.noDepth || isFlat(S.mode)); // a flat clip only when depth can't come
     performance.measure('blockshot:build', { start: sentAt, detail: { ...r.ms, main: performance.now() - t0, tris: r.mesh.idx.length / 3 } });
@@ -119,17 +120,18 @@ const STOPPED = 'The block builder stopped (a file failed to load, or Blockshot 
 let stopped = false; // the worker failed to load or crashed: it will never reply
 worker.onerror = e => { console.error('pipeline worker', e.message || e); inFlight = 0; stopped = true; status(STOPPED); };
 
+const sizeRadios = document.querySelectorAll('[name=size]');
 const labels = () => {
   $('wv').textContent = $('w').value;
   $('dv').textContent = subjectOn() && $('statue').checked ? '×' + (+$('d').value / 20).toFixed(2).replace(/0$/, '') : $('d').value + ' blocks'; // w3-likeness
   $('cv').textContent = $('c').value + '%'; $('tv').textContent = $('t').value + '%';
   const w = $('w').value;
-  for (const r of document.querySelectorAll('[name=size]')) r.checked = r.value === w;
+  for (const r of sizeRadios) r.checked = r.value === w;
   $('sizeHint').textContent = `${w} blocks wide, so about ${w} m in the game (1 block = 1 m).${w <= 32 ? ' Quick to build by hand.' : w >= 128 ? ' Huge: best placed with the command.' : ''}`;
 };
 for (const id of ['w', 'd', 'c', 't']) $(id).addEventListener('input', () => { labels(); rebuild(); });
 // size presets: each sets the width slider (Fine-tune shows the exact value)
-for (const r of document.querySelectorAll('[name=size]')) r.addEventListener('change', () => { $('w').value = r.value; labels(); rebuild(); });
+for (const r of sizeRadios) r.addEventListener('change', () => { $('w').value = r.value; labels(); rebuild(); });
 // w9-halfblocks: slabs and stairs on edges, on by default
 $('solid').closest('label').insertAdjacentHTML('afterend', '<label class="check"><input type="checkbox" id="smooth" checked> Smooth edges (slabs &amp; stairs)</label>');
 for (const id of ['pal', 'solid', 'smooth']) $(id).addEventListener('change', rebuild);
@@ -374,9 +376,8 @@ const LABELS = { statue: '🗿 Statue', relief: '🖼 Wall relief', mural: '▦ 
 document.head.insertAdjacentHTML('beforeend', `<style>
 .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .modes input{position:absolute;opacity:0;pointer-events:none}
-.modes span{display:block;text-align:center;font-weight:600;padding:9px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;white-space:nowrap}
+.modes span{display:block;text-align:center;font-weight:600;padding:9px 8px;border:1px solid var(--edge,var(--line));border-radius:8px;background:var(--card);cursor:pointer;white-space:nowrap}
 .modes input:checked+span{background:var(--acc);border-color:var(--acc);color:#1b0d00}
-.modes input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
 .modes input:disabled+span{opacity:.45;cursor:default}
 #mapView{width:100%;image-rendering:pixelated;border-radius:6px;margin-top:6px;background:#000}
 #mapHow{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--mute)}</style>`);
@@ -462,8 +463,6 @@ labels();
 // ---------- w5c: top switch (photo / song), export sheet, action bar ----------
 // Song mode shows the note-block machine in the main view: photo builds wait (rebuild() returns, replies are
 // dropped), the layer cut is lifted, and the photo-only actions (share) are hidden; leaving rebuilds the photo.
-const HERO = { photo: [document.querySelector('h1').textContent, document.querySelector('header .sub').innerHTML],
-  song: ['Your song, played by note blocks', 'Pick a song, hear it, and place a redstone machine in your world with one command. Press its button and it plays. Java or Bedrock, no mods, free.'] };
 async function setTop(v) {
   const song = v === 'song';
   document.querySelector(`[name=topMode][value=${v}]`).checked = true;
@@ -474,14 +473,13 @@ async function setTop(v) {
   $('photoPanel').hidden = $('photoBelow').hidden = song;
   $('songPanel').hidden = $('songBelow').hidden = !song;
   $('shareBtn').hidden = song; $('hearBtn').hidden = !song; document.body.classList.toggle('song', song);
-  const [h1, sub] = HERO[song ? 'song' : 'photo']; document.querySelector('h1').textContent = h1; document.querySelector('header .sub').innerHTML = sub;
-  if (song) { S.photoStatus = $('status').textContent; status('Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.'); }
+  if (song) { S.photoStatus = $('status').textContent; S.photoStats = $('stats').textContent; status('Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.'); }
   else if (S.photoStatus) status(S.photoStatus);
   view.resetFraming();
   const api = await songReady();
   if (S.song !== song) return; // switched again meanwhile
   if (song) { view.setLayer(Infinity); api.activate(); }
-  else { api.deactivate(); view.setLayer(S.layer); rebuild(); }
+  else { api.deactivate(); if (S.stale || !S.m) { S.stale = false; rebuild(); } else { view.setModel(S.m, S.mesh); $('stats').textContent = S.photoStats; } view.setLayer(S.layer); } // nothing changed meanwhile: show the last build again
 }
 for (const r of document.querySelectorAll('[name=topMode]')) r.addEventListener('change', () => setTop(r.value));
 const sheet = $('sheet');
@@ -515,7 +513,7 @@ function firstBuild() {
     off();
     performance.mark('blockshot:first-frame');
     performance.mark('blockshot:model-policy', { detail: lazyOnly ? 'on-demand' : 'idle' });
-    setTimeout(songReady, 300); // w5c: song mode's code, after first paint
+    if (!net.saveData) (window.requestIdleCallback || setTimeout)(songReady, { timeout: 3000 }); // w5c: song mode's code when idle after first paint (else on first switch)
     if (!lazyOnly) depthModel.preloadWhenIdle();
   });
 }

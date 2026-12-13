@@ -85,7 +85,6 @@ button:disabled{opacity:.5;cursor:default}
 .box-h{display:block;font-size:14px;font-weight:600;margin:0 0 4px}
 .chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .chips span{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:600;font-size:14px;line-height:1.15;padding:7px 2px;min-height:48px;border:1px solid var(--edge);border-radius:8px;background:var(--card);cursor:pointer}
-.modes span{border-color:var(--edge)!important}
 .chips small{font-weight:400;font-size:12px;color:var(--mute)}
 .chips input:checked+span{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
 .chips input:checked+span small{color:var(--acc-ink)}
@@ -133,6 +132,7 @@ h2{font:700 24px/1.1 'Pixelify Sans',Inter,sans-serif;margin:0 0 10px}
 #how .big-n{font:700 22px/1.2 'Pixelify Sans',Inter,sans-serif}
 [id^=slot-]{display:contents}
 [hidden]{display:none!important}
+body.song .for-photo,body:not(.song) .for-song{display:none} /* the header follows the top switch */
 footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
@@ -140,8 +140,10 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 <body>
 <header><div class="wrap">
   <p class="brand"><i aria-hidden="true"></i>Blockshot</p>
-  <h1>Your photo, built in Minecraft</h1>
-  <p class="sub">Drop a photo, get a 3D block statue, place it in your world with one command. Java or Bedrock, no mods, free.<span class="long"> Your photo never leaves your device.</span></p>
+  <h1 class="for-photo">Your photo, built in Minecraft</h1>
+  <h1 class="for-song">Your song, played by note blocks</h1>
+  <p class="sub for-song">Pick a song, hear it, and place a redstone machine in your world with one command. Press its button and it plays. Java or Bedrock, no mods, free.</p>
+  <p class="sub for-photo">Drop a photo, get a 3D block statue, place it in your world with one command. Java or Bedrock, no mods, free.<span class="long"> Your photo never leaves your device.</span></p>
 </div></header>
 <main class="wrap app">
   <div class="stage">
@@ -240,7 +242,7 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 // Versioned module URLs (MODULES.md): bump VERSION on every deploy. Every module in MODULES loads as
 // name.js?v=VERSION through the import map below (the worker reads it from its own URL), so a page
 // never mixes files from two deploys. A module missing from MODULES loads unversioned: test/versions.mjs checks.
-const VERSION = '2026-12-13.4';
+const VERSION = '2026-12-13.5';
 const MODULES = ['app', 'core', 'palette', 'mesh', 'nbt', 'zip', 'export-common', 'export-java', 'export-bedrock', 'ingame', 'lock',
   'view3d', 'depth', 'cutout', 'live', 'gallery', 'guide', 'share', 'config',
   'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'song', 'song-ui', 'redstone', 'export-redstone'];

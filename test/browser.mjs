@@ -194,7 +194,7 @@ async function model(url, out) {
     await page(c, url, { w: 1280, h: 800, mobile: false });
     await until(c, ready); await settle(c);
     const j = await ev(c, `(() => { const m = window.__bs.S.m, b64 = a => { let s = ''; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
-      return { sx: m.sx, sy: m.sy, sz: m.sz, total: m.total, grid: b64(m.grid), shape: m.shape ? b64(m.shape) : null, ids: (window.__bs.BLOCKS || []).map(b => b.id) }; })()`);
+      return { sx: m.sx, sy: m.sy, sz: m.sz, total: m.total, grid: b64(m.grid), shape: m.shape ? b64(m.shape) : null }; })()`);
     writeFileSync(out, JSON.stringify(j)); console.log('saved', out, j.sx, j.sy, j.sz, j.total);
   } finally { await c.close(); }
 }
@@ -218,7 +218,7 @@ async function masks(url, dir) {
         if (!r.mask) { out.push({ id: it.id, found: false }); continue; }
         const mc = r.mask.canvas, w = mc.width, h = mc.height, src = mc.getContext('2d').getImageData(0, 0, w, h).data;
         const g = new OffscreenCanvas(w, h), gg = g.getContext('2d'), img = gg.createImageData(w, h);
-        for (let p = 0; p < w * h; p++) { const v = Math.min(255, Math.round(src[p * 4 + 3] / 17) * 17); // 16 levels: a small file, same > 127 box img.data[p * 4] = img.data[p * 4 + 1] = img.data[p * 4 + 2] = v; img.data[p * 4 + 3] = 255; }
+        for (let p = 0; p < w * h; p++) { const v = Math.min(255, Math.round(src[p * 4 + 3] / 17) * 17); /* 16 levels: a small file, same > 127 box */ img.data[p * 4] = img.data[p * 4 + 1] = img.data[p * 4 + 2] = v; img.data[p * 4 + 3] = 255; }
         gg.putImageData(img, 0, 0);
         const b = await g.convertToBlob({ type: 'image/png' }), buf = new Uint8Array(await b.arrayBuffer());
         let s = ''; for (let i = 0; i < buf.length; i += 32768) s += String.fromCharCode(...buf.subarray(i, i + 32768));

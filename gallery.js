@@ -124,7 +124,7 @@ export function mount(view, { onPick, onOwn, onSong }) {
     }
   }
   box.append(style, row, credit);
-  view.after(box); view.parentElement.classList.add('has-gal');
+  view.after(box);
   return {
     select(id) {
       for (const [k, b] of btns) b.setAttribute('aria-pressed', String(k === id));
