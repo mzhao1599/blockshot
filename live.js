@@ -4,7 +4,8 @@
 // ?livetest swaps the camera for a moving canvas stream (?livetest=<image url> to animate a photo),
 // through the same code path, for machines and test panes without a camera.
 // Mounted by one marked block at the end of app.js; see MODULES.md.
-import { ensure, estimate } from './depth.js';
+import { ensure, estimate, retain } from './depth.js';
+import { lock } from './lock.js';
 import { normalizeDepth, resample } from './core.js';
 
 const BW = 64;                 // build width in blocks
@@ -78,16 +79,20 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     ui.querySelector('#live-freeze').onclick = () => freeze();
     ui.querySelector('#live-stop').onclick = () => stop();
 
-    r.worker = new Worker(new URL('./pipeline.worker.js', import.meta.url), { type: 'module' });
+    r.worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION
     r.worker.onmessage = e => onBuilt(r, e.data);
     r.worker.onerror = e => console.error('live worker', e.message || e);
-    r.locked = [...document.querySelectorAll('#slot-export button:not(:disabled)')]; // exports would save the old photo
-    for (const b of r.locked) b.disabled = true;
+    // exports, guide and share would save the old photo while the view shows the live build
+    r.locked = [...document.querySelectorAll('#slot-export button, #shareGo')];
+    for (const b of r.locked) lock(b, 'live');
+    r.letGo = retain(); // the depth model stays loaded while live calls it directly
     live.on = true;
     view.resetFraming(); view.setLayer(Infinity);
     btn.textContent = 'Stop live mirror'; btn.disabled = false;
+    try { r.pipe = await ensure((l, t) => status(`Downloading the depth AI (once): ${(l / 1e6).toFixed(1)} of ${(t / 1e6).toFixed(1)} MB`)); }
+    catch { await teardown(r); rebuild(); status('The depth AI could not load here, so live mode is off.'); return; }
+    if (r.stopped) return;
     status('Live! Move around. Tap Freeze to turn this moment into a full build.');
-    try { r.pipe = await ensure(); } catch { status('The depth AI could not load here, so live mode is off.'); stop(); return; }
     loop(r);
   }
 
@@ -223,6 +228,7 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
     c.width = c.height = 0;
     await teardown(r); // waits for the in-flight frame so live depth never overlaps the full-quality run
+    if (!blob) { flash.remove(); status('Could not grab that frame. Try Freeze again.'); rebuild(); return; }
     requestAnimationFrame(() => { flash.style.opacity = 0; }); setTimeout(() => flash.remove(), 600);
     const cut = document.getElementById('c'); // keep the background cut the live view used
     if (cut && +cut.value === 0) { cut.value = LIVE_CUT * 100; cut.dispatchEvent(new Event('input')); }
@@ -247,7 +253,8 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     if (r.c) r.c.width = r.c.height = 0;
     if (r.s) r.s.width = r.s.height = 0;
     r.ui?.remove();
-    for (const b of r.locked || []) b.disabled = false; // only the ones live mode disabled
+    for (const b of r.locked || []) lock(b, 'live', false);
+    r.letGo?.();
     live.on = false;
     btn.textContent = 'Live mirror: use your camera'; btn.disabled = false;
     view.resetFraming();

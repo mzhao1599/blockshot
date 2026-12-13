@@ -1,7 +1,7 @@
 // DOM wiring only: inputs, sliders, status, shopping list, layer guide, export.
 // Heavy work lives in pipeline.worker.js (blocks + voxels + mesh), view3d.js and depth.js.
 import { BLOCKS, stacks } from './core.js';
-import { litematic, schem } from './nbt.js';
+import { mountInGame } from './ingame.js'; // w5a: no-mod game exports + install steps
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
 import * as gallery from './gallery.js'; // W6: prebaked examples
@@ -55,18 +55,19 @@ function pixels(W, H) {
   px = { img: src, key, data: g.getImageData(0, 0, W, H).data };
   return px.data;
 }
-const worker = new Worker(new URL('./pipeline.worker.js', import.meta.url), { type: 'module' });
-let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0;
+const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION (MODULES.md)
+let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0, sentDepth = false;
 function rebuild() {
   if (!S.img || live.on) return; // live mirror owns the view while on (live.js)
   if (inFlight) { dirty = true; return; }
   dirty = false;
   const src = source(), iw = src.naturalWidth || src.width, ih = src.naturalHeight || src.height;
-  let W = +$('w').value, H = Math.round(W * ih / iw);
+  let W = +$('w').value, H = Math.max(1, Math.round(W * ih / iw)); // a 1000x2 strip still gets one row
   if (H > 160) { W = Math.max(8, Math.round(W * 160 / H)); H = 160; }
-  inFlight = ++jobs; sentAt = performance.now();
+  const rgba = pixels(W, H), depth = subjectOn() ? S.cut.depth : S.depth; // before inFlight: a throw here must not wedge the queue
+  inFlight = ++jobs; sentAt = performance.now(); sentDepth = !!depth;
   worker.postMessage({
-    id: inFlight, rgba: pixels(W, H), w: W, h: H, depth: subjectOn() ? S.cut.depth : S.depth,
+    id: inFlight, rgba, w: W, h: H, depth,
     opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked,
       subject: subjectOn() ? S.cut.ver : 0, statue: subjectOn() && $('statue').checked }, // w3-likeness
   });
@@ -74,7 +75,7 @@ function rebuild() {
 worker.onmessage = ({ data: r }) => {
   if (r.id !== inFlight) return;
   inFlight = 0;
-  if (r.error) console.error(r.error);
+  if (r.error) { console.error(r.error); if (r.id >= validFrom) status('Could not build this one. Try another photo or a smaller width.'); }
   else if (r.id >= validFrom && !live.on) { // a reply in flight when live started is dropped
     const t0 = performance.now();
     const wasTop = !S.m || S.layer >= S.m.sy;
@@ -84,12 +85,13 @@ worker.onmessage = ({ data: r }) => {
     lr.value = Math.min(S.layer, S.m.sy);
     view.setModel(S.m, r.mesh); view.setLayer(S.layer);
     drawMats(); drawLayer();
+    share.setReady(sentDepth || S.noDepth); // a flat clip only when depth can't come
     performance.measure('blockshot:build', { start: sentAt, detail: { ...r.ms, main: performance.now() - t0, tris: r.mesh.idx.length / 3 } });
     if (!performance.getEntriesByName('blockshot:first-build').length) firstBuild(); // W6
   }
   if (dirty) rebuild();
 };
-worker.onerror = e => console.error('pipeline worker', e.message || e);
+worker.onerror = e => { console.error('pipeline worker', e.message || e); inFlight = 0; status('The block builder stopped. Reload the page to try again.'); };
 
 const labels = () => {
   $('wv').textContent = $('w').value;
@@ -118,70 +120,78 @@ async function runDepth() {
     S.depth = { ...d, ver: mine };
     status(`Done. Depth read in ${((performance.now() - t0) / 1000).toFixed(1)} s on your device. Drag the sliders to tune it.`);
     rebuild();
-    if (!S.url.startsWith('data:')) runCutout(mine); // w3-likeness: not for the drawn starter scene
+    if (!S.url.startsWith('data:')) { if (lazyOnly) depthModel.release(); runCutout(mine); } // w3-likeness: not for the drawn starter scene; phones: one model in memory at a time
   } catch (e) {
     console.error(e);
-    status('The depth AI could not load here, so this is a flat build. Pixel-art mode still works.');
+    if (mine !== S.busy) return;
+    S.noDepth = true; if (!inFlight) share.setReady(true);
+    status(waitingFor === mine ? 'The depth AI could not load here, so this is a flat build. Pixel-art mode still works.' : 'Could not read depth from this photo, so this is a flat build.');
   }
 }
 
 // ---------- inputs ----------
 const MAX_SIDE = 2048; // cap decoded photos (phone memory); the build is at most 160 wide anyway
+let picked = 0; // newest pick wins: a photo or example chosen later cancels one still loading
+const BAD_PHOTO = "Couldn't open that file. It may be damaged, or an iPhone HEIC photo this browser can't read. Try a JPG or PNG (a screenshot works too).";
 async function useImage(src) {
-  let img = new Image();
-  img.src = src;
-  await img.decode();
-  const big = Math.max(img.naturalWidth, img.naturalHeight);
-  if (big > MAX_SIDE) {
-    const k = MAX_SIDE / big, c = document.createElement('canvas');
-    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    const blob = await new Promise(r => c.toBlob(r, 'image/webp', 0.95));
-    if (src.startsWith('blob:')) URL.revokeObjectURL(src);
-    src = URL.createObjectURL(blob);
-    img = new Image(); img.src = src; await img.decode();
-  }
+  const mine = ++picked;
+  if (live.on) await liveApi.stop(); // a new photo ends the live mirror
+  const free = () => { if (src.startsWith('blob:')) URL.revokeObjectURL(src); };
+  let img;
+  try {
+    img = await gallery.loadImage(src); // onload, not decode(): decode() stalls in a tab that is not painting
+    const big = Math.max(img.naturalWidth, img.naturalHeight);
+    if (big > MAX_SIDE) {
+      const k = MAX_SIDE / big, c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const blob = await new Promise(r => c.toBlob(r, 'image/webp', 0.95));
+      if (!blob) throw new Error('could not shrink the photo');
+      free(); src = URL.createObjectURL(blob);
+      img = await gallery.loadImage(src);
+    }
+  } catch (e) { console.error(e); free(); if (mine === picked) status(BAD_PHOTO); return; }
+  if (mine !== picked) { free(); return; }
   if (S.url && S.url.startsWith('blob:') && S.url !== src) URL.revokeObjectURL(S.url);
-  S.img = img; S.url = src; S.depth = null; S.cut = null; view.resetFraming(); showCut(); // w3-likeness: cut reset
+  S.img = img; S.url = src; S.depth = null; S.noDepth = false; S.cut = null; view.resetFraming(); showCut(); // w3-likeness: cut reset
+  share.setReady(false);
   validFrom = jobs + 1; // results for the old photo are dropped
   $('thumb').src = src; strip.select(null);
   status('Flat preview ready. Adding depth…');
   rebuild();
   runDepth();
 }
-const useFile = f => f && f.type.startsWith('image/') && useImage(URL.createObjectURL(f));
+function useFile(f) {
+  if (!f) return;
+  if (f.type && !f.type.startsWith('image/')) { status("That isn't a photo. Pick a JPG, PNG or WebP picture."); return; }
+  useImage(URL.createObjectURL(f)); // no type (unknown extension): try it; a bad file gets a clear message
+}
 const drop = $('drop');
 drop.addEventListener('click', () => $('file').click());
 drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
-$('file').addEventListener('change', e => useFile(e.target.files[0]));
+$('file').addEventListener('change', e => { useFile(e.target.files[0]); e.target.value = ''; }); // reset, so picking the same file again still fires
 drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
+// a photo dropped anywhere on the page is used (the browser would otherwise open it and leave the page)
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
 addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) useFile(f); });
 $('sample').addEventListener('click', async () => {
   status('Fetching the sample photo…');
   try {
     const r = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/cats.jpg');
-    useImage(URL.createObjectURL(await r.blob()));
+    if (!r.ok) throw new Error(r.status);
+    await useImage(URL.createObjectURL(await r.blob()));
   } catch { status('Could not fetch the sample photo. Try your own.'); }
 });
 
-// ---------- export ----------
-async function save(kind) {
-  if (!S.m) return;
-  const bytes = kind === 'l' ? await litematic(S.m) : await schem(S.m);
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  a.download = `blockshot-${S.m.sx}x${S.m.sy}x${S.m.sz}.${kind === 'l' ? 'litematic' : 'schem'}`;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
-$('dlL').addEventListener('click', () => save('l'));
-$('dlS').addEventListener('click', () => save('s'));
+// ---------- export (ingame.js owns the buttons and install steps) ----------
+mountInGame({ slot: $('slot-export'), getModel: () => S.m });
 
 // ---------- w12-guide hook: printable survival guide button (all logic lives in guide.js) ----------
 mountGuide({
-  slot: $('slot-export'), BLOCKS, getModel: () => S.m, getPhoto: () => S.img,
+  slot: $('guideRow'), BLOCKS, getModel: () => S.m, getPhoto: () => S.img,
   getRender: async () => { // one frame from the front-right with every layer shown
     let url = null;
     await view.capture({ width: 900, height: 675, fps: 1, seconds: 1, path: () => ({ angle: 0.45, layer: 1 }), onFrame: c => { url = c.toDataURL('image/jpeg', 0.88); } });
@@ -189,7 +199,7 @@ mountGuide({
   },
 });
 // ---------- share (share.js owns #slot-share) ----------
-mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) });
+const share = mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) }); // setReady: off until the build has depth
 
 // ---------- start with a drawn scene so the page works at once ----------
 function starter() {
@@ -209,8 +219,9 @@ function starter() {
 }
 // ---------- live webcam mirror (live.js owns it; this is its only hook) ----------
 const live = { on: false }; // while on, photo builds wait; Stop calls rebuild()
+let liveApi = null;
 import('./live.js').then(L => L.mountLive({ slot: $('slot-input'), view, useImage, rebuild, status, live }))
-  .then(api => { window.blockshotLive = api; }); // test handle
+  .then(api => { window.blockshotLive = liveApi = api; }); // test handle
 // ---------- w3-likeness: subject cutout + statue controls (owner: w3-likeness) ----------
 const TAP_HINT = 'Wrong thing? Tap the subject in the photo.', probe = new URLSearchParams(location.search).has('probe');
 function source() { return subjectOn() ? S.cut.img : S.img; }
@@ -221,7 +232,7 @@ $('slot-controls').insertAdjacentHTML('afterbegin', `
     <label class="check"><input type="radio" name="cutMode" value="subject" checked> Cut out the subject</label>
     <label class="check"><input type="radio" name="cutMode" value="scene"> Keep the whole scene</label>
   </div>
-  <canvas id="cutView" style="width:100%;border-radius:8px;cursor:crosshair;margin-top:6px" aria-label="Your photo with the subject highlighted. Tap the subject if the wrong thing is picked."></canvas>
+  <canvas id="cutView" tabindex="0" role="button" style="width:100%;border-radius:8px;cursor:crosshair;margin-top:6px" aria-label="Your photo with the subject highlighted. Tap the subject if the wrong thing is picked. With a keyboard: arrow keys aim, Enter cuts out that spot."></canvas>
   <small id="cutHint" style="color:var(--mute)">${TAP_HINT}</small>
   <label class="check"><input type="checkbox" id="statue" checked> Statue: stands free, rounded back</label>
 </div>`);
@@ -238,14 +249,17 @@ function showCut() {
   cv.width = Math.round(iw * k); cv.height = Math.round(ih * k);
   const g = cv.getContext('2d');
   g.drawImage(S.img, 0, 0, cv.width, cv.height);
-  if (!S.cut.mask) return;
-  g.fillStyle = '#000a'; g.fillRect(0, 0, cv.width, cv.height); // dim, then draw the subject on top at full brightness
-  const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
-  const cg = c.getContext('2d');
-  cg.drawImage(S.img, 0, 0, c.width, c.height);
-  cg.globalCompositeOperation = 'destination-in'; cg.drawImage(S.cut.mask.canvas, 0, 0, c.width, c.height);
-  g.drawImage(c, 0, 0);
+  if (S.cut.mask) {
+    g.fillStyle = '#000a'; g.fillRect(0, 0, cv.width, cv.height); // dim, then draw the subject on top at full brightness
+    const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+    const cg = c.getContext('2d');
+    cg.drawImage(S.img, 0, 0, c.width, c.height);
+    cg.globalCompositeOperation = 'destination-in'; cg.drawImage(S.cut.mask.canvas, 0, 0, c.width, c.height);
+    g.drawImage(c, 0, 0);
+  }
+  if (aim) { g.strokeStyle = '#ff7a1a'; g.lineWidth = 3; g.beginPath(); g.arc(aim[0] * cv.width, aim[1] * cv.height, 12, 0, 7); g.stroke(); } // keyboard aim
 }
+let aim = null; // keyboard aim point (0..1 of the photo) on #cutView
 let cutVer = 0;
 function setMask(mask, on) {
   const cut = cutout.cutImage(S.img, mask), ver = ++cutVer;
@@ -275,17 +289,24 @@ for (const r of document.querySelectorAll('[name=cutMode]')) r.addEventListener(
   S.cut.on = r.value === 'subject'; showCut(); rebuild();
 });
 $('statue').addEventListener('change', () => { labels(); rebuild(); });
-$('cutView').addEventListener('click', async e => {
+$('cutView').addEventListener('click', e => { const b = e.target.getBoundingClientRect(); pickAt((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height); });
+$('cutView').addEventListener('keydown', e => { // a11y: arrows move the aim, Enter or Space cuts out that spot
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (d) { e.preventDefault(); aim = (aim || [0.5, 0.5]).map((v, i) => Math.min(1, Math.max(0, v + d[i] * 0.04))); showCut(); }
+  else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickAt(...(aim || [0.5, 0.5])); }
+});
+$('cutView').addEventListener('blur', () => { if (aim) { aim = null; showCut(); } });
+async function pickAt(nx, ny) {
   if (!S.cut || !S.depth) return;
-  const b = e.target.getBoundingClientRect(), mine = S.busy;
+  const mine = S.busy;
   cutHint('Cutting out what you tapped…');
   try {
-    const r = await cutout.pick(S.url, (e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, S.depth);
+    const r = await cutout.pick(S.url, nx, ny, S.depth);
     if (mine !== S.busy) return;
     setMask(r.mask, true);
     cutHint(TAP_HINT);
   } catch (err) { console.error(err); cutHint('That did not work. Try tapping again.'); }
-});
+}
 if (probe) window.__bs = { view, S }; // proof probe hook
 // ---------- end w3-likeness ----------
 
@@ -307,15 +328,16 @@ function firstBuild() {
   });
 }
 async function showExample(item) {
-  const mine = ++S.busy; // also cancels a running own-photo depth job
+  const mine = ++S.busy, pick = ++picked; // also cancels a running own-photo depth job or photo load
+  if (live.on) await liveApi.stop();
   strip.select(item.id);
   try {
     const { img, url, depth } = await gallery.load(item);
-    if (mine !== S.busy) return;
+    if (mine !== S.busy || pick !== picked) return;
     const s = item.settings;
     $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid; labels();
     if (S.url && S.url.startsWith('blob:')) URL.revokeObjectURL(S.url);
-    S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; view.resetFraming();
+    S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; S.noDepth = false; S.cut = null; showCut(); view.resetFraming(); share.setReady(false); // the own photo's cutout is gone
     validFrom = jobs + 1;
     $('thumb').src = url;
     status(`Example: ${item.title}. Drag to spin it, or try your own photo.`); prog(0);

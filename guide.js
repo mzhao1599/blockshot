@@ -5,6 +5,8 @@
 // Layout is computed in millimetres by a packer, so every unit provably fits a page box of 190 x 250 mm
 // (inside both A4 and Letter with 10 mm margins). Each page is an explicit .page div with a hard break.
 
+import { lock } from './lock.js';
+
 const PAGE_W = 190, PAGE_H = 250, GAP = 4;
 const MIN_CELL = 2.6;          // mm; smallest cell that still shows a legible letter
 const AXIS_L = 6, AXIS_T = 4;  // mm reserved for coordinate labels
@@ -268,8 +270,9 @@ export function buildGuide(model, BLOCKS, opts = {}) {
 
 // ---------- browser side: button + in-page print overlay ----------
 export function openOverlay(html, doc = document) {
-  const wrap = doc.createElement('div');
+  const wrap = doc.createElement('div'), back = doc.activeElement;
   wrap.id = 'guide-overlay';
+  wrap.setAttribute('role', 'dialog'); wrap.setAttribute('aria-modal', 'true'); wrap.setAttribute('aria-label', 'Build guide');
   wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#222;display:flex;flex-direction:column';
   const bar = doc.createElement('div');
   bar.style.cssText = 'display:flex;gap:10px;align-items:center;padding:8px 12px;background:#111;color:#eee;font:14px system-ui';
@@ -278,8 +281,12 @@ export function openOverlay(html, doc = document) {
   fr.style.cssText = 'flex:1;border:0;background:#8a8f98';
   fr.srcdoc = html;
   wrap.append(bar, fr); doc.body.append(wrap);
-  const close = () => wrap.remove();
+  const esc = e => { if (e.key === 'Escape') close(); };
+  const close = () => { wrap.remove(); doc.removeEventListener('keydown', esc); back?.focus?.(); };
+  doc.addEventListener('keydown', esc);
+  fr.addEventListener('load', () => fr.contentWindow.addEventListener('keydown', esc)); // Esc pressed inside the guide pages
   bar.querySelector('#guide-close').onclick = close;
+  bar.querySelector('#guide-close').focus();
   bar.querySelector('#guide-print').onclick = () => { fr.contentWindow.focus(); fr.contentWindow.print(); };
   return { wrap, frame: fr, close };
 }
@@ -301,14 +308,14 @@ export function mountGuide({ slot, getModel, getPhoto, getRender, BLOCKS }) {
   row.append(btn);
   btn.addEventListener('click', async () => {
     const m = getModel(); if (!m) return;
-    btn.disabled = true;
+    lock(btn, 'busy'); btn.textContent = 'Making the guide…'; // waits for a share clip that is still rendering
     try {
       const ph = getPhoto && getPhoto();
       let render = null;
       try { render = getRender ? await getRender() : null; } catch (e) { console.error('guide render', e); }
       const g = buildGuide(m, BLOCKS, { photo: ph ? shrink(ph, 900) : null, render });
       openOverlay(g.html);
-    } finally { btn.disabled = false; }
+    } finally { lock(btn, 'busy', false); btn.textContent = 'Printable guide'; }
   });
   return btn;
 }

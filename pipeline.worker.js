@@ -1,14 +1,16 @@
 // Module worker: pixels -> blocks -> voxel model -> mesh, off the main thread.
 // Message shapes are documented in MODULES.md.
-import { BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample } from './core.js';
-import { meshModel, shadeTable } from './mesh.js';
+// Imports carry this worker's own ?v=VERSION (a worker has no import map; MODULES.md), so it never mixes deploys.
+// The handler is set before the await, so a message that arrives while they load waits instead of being lost.
+const v = new URL(import.meta.url).search, libs = Promise.all([import('./core.js' + v), import('./mesh.js' + v)]);
+self.onmessage = e => libs.then(() => run(e.data), err => self.postMessage({ id: e.data.id, error: 'worker load: ' + err.message }));
+const [{ BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample }, { meshModel, shadeTable }] = await libs;
 
 const table = shadeTable(BLOCKS);
 // Per photo + size + mask: cleaned mask, smoothed depth, statue body shape. Sliders reuse it.
 let cache = { key: '', v: null };
 
 // app.js keeps one job in flight and sends only the newest settings, so jobs never queue here.
-self.onmessage = e => run(e.data);
 
 function prep(rgba, W, H, d, alpha, opts) {
   // no depth yet: never reuse (two same-size photos would share a mask)

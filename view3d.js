@@ -17,7 +17,11 @@ function geometry(o) {
 }
 
 export function createView(el) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
+  catch (e) { // index.html's safety net shows userMessage in #status
+    throw Object.assign(new Error('WebGL unavailable: ' + e.message), { userMessage: "This browser can't show 3D (WebGL is off or not supported). Turn on hardware acceleration in its settings, or try Chrome, Edge, Safari or Firefox." });
+  }
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   el.prepend(renderer.domElement);
   const scene = new THREE.Scene();
@@ -61,7 +65,8 @@ export function createView(el) {
     controls.update(); renderer.render(scene, camera);
     for (const f of hooks) f(renderer.domElement);
   });
-  const setSky = () => { scene.background = new THREE.Color(getComputedStyle(el).backgroundColor); };
+  let sky = null, shooting = 0; // a theme change during a capture waits for it to end (no sky change mid-clip)
+  const setSky = () => { sky = new THREE.Color(getComputedStyle(el).backgroundColor); if (!shooting) scene.background = sky; };
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setSky);
   new MutationObserver(setSky).observe(document.documentElement, { attributes: true });
   setSky();
@@ -117,13 +122,15 @@ export function createView(el) {
       }
     }
   }
-  const capture = opts => hold(() => shoot(opts));
+  // one capture at a time: a guide render asked for during a share clip waits for the clip (they share cap3d)
+  let queue = Promise.resolve();
+  const capture = opts => hold(() => { const p = queue.then(() => shoot(opts)); queue = p.catch(() => {}); return p; });
   async function shoot({ width, height, fps = 30, seconds, path, background, onFrame }) {
     if (!m) return;
     const n = Math.round(fps * seconds);
     cap3d ||= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     const cam = new THREE.PerspectiveCamera(camera.fov, width / height, 0.1, 5000);
-    const sky = scene.background;
+    shooting++;
     if (background) scene.background = new THREE.Color(background);
     try {
       cap3d.setPixelRatio(1); cap3d.setSize(width, height, false);
@@ -140,7 +147,7 @@ export function createView(el) {
         await onFrame(cap3d.domElement, i, n);
       }
     } finally {
-      if (background) scene.background = sky;
+      if (!--shooting) scene.background = sky; // the current theme's sky, even if it changed meanwhile
     }
   }
 
