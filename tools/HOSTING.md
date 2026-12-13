@@ -30,21 +30,25 @@ Blockshot is a static site. `node tools/release.mjs` builds `dist/`. Upload `dis
 
 Depth Anything V2 small on the bulldog gallery photo. Each figure is the median of 7 runs after one warm-up, for two separate page loads.
 
-| Backend | Isolated (COOP/COEP) | ORT threads | Median per photo |
-|---|---|---|---|
-| WASM q8 | no | 1 | 4626 ms, 4310 ms |
-| WASM q8 | yes | 4 | 1873 ms, 1900 ms |
-| WebGPU fp16 (the default when the browser has WebGPU) | yes or no | n/a | 158 to 195 ms |
+| Where depth runs | Backend | Isolated (COOP/COEP) | Median per photo | Live frame (252 x 182) |
+|---|---|---|---|---|
+| `depth.worker.js` (the app since w5b) | WASM q8 | no | 3341 ms, 3629 ms | 434 ms, 367 ms |
+| `depth.worker.js` (the app since w5b) | WASM q8 | yes | 2163 ms, 1919 ms | 313 ms, 254 ms |
+| main thread (before w5b, for reference) | WASM q8 | no (1 ORT thread) | 4626 ms, 4310 ms | |
+| main thread (before w5b, for reference) | WASM q8 | yes (4 ORT threads) | 1873 ms, 1900 ms | |
+| `depth.worker.js` | WebGPU fp16 (the default when the browser has WebGPU) | either | 158 to 195 ms | 15 to 24 ms |
 
 What this means:
-- Isolation makes the WASM fallback about 2.4x faster. WebGPU does not need it.
-- Who gets the WASM fallback: browsers without WebGPU, for example Firefox on macOS and Linux, older Safari, and some Android phones.
+- In the app's worker, isolation makes the WASM fallback about 1.7x faster: about 2 s instead of about 3.5 s per photo. WebGPU does not need it.
+- The first non-isolated worker run overlapped a Java test server, so its numbers are noisier.
+- Who gets the WASM fallback: browsers without WebGPU in a worker, for example Firefox on macOS and Linux, older Safari, and some Android phones.
 - Under `COEP: credentialless`, the page still loaded everything: the fonts (Google Fonts), three.js and transformers.js (jsDelivr), the model (Hugging Face), the first build, and the depth worker on WebGPU.
 - Not checked: Safari.
   - Safari does not support `credentialless`, so it simply stays non-isolated. That costs speed only and breaks nothing.
   - `require-corp` would isolate Safari too, but every cross-origin file then needs CORS or CORP. The Google Fonts `<link>` would need `crossorigin="anonymous"`.
+- **Site-wide COEP also blocks cross-origin iframes** that don't opt in, for example an embedded video. Drop the `/*` block from `_headers` if the page ever needs one.
 
-**GitHub Pages cannot set headers.** Isolation there would need [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) (MIT). It is a ~2 KB `coi-serviceworker.js` served from the site root and loaded by a `<script>` in index.html; it reloads the page once to add the headers. It was not downloaded (downloads are not approved in this lane). Without it, GitHub Pages works but is non-isolated: WebGPU users notice nothing, and WASM users wait about 4.5 s per photo instead of 1.9 s. Cloudflare Pages or Netlify with `_headers` avoids the extra file and the reload.
+**GitHub Pages cannot set headers.** Isolation there would need [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) (MIT). It is a ~2 KB `coi-serviceworker.js` served from the site root and loaded by a `<script>` in index.html; it reloads the page once to add the headers. It was not downloaded (downloads are not approved in this lane). Without it, GitHub Pages works but is non-isolated: WebGPU users notice nothing, and WASM users wait about 3.5 s per photo instead of about 2 s. Cloudflare Pages or Netlify with `_headers` avoids the extra file and the reload.
 
 ## Self-hosting the libraries (not done: it would need downloads)
 
