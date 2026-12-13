@@ -168,8 +168,6 @@ export async function mapDatapack(m, { name = 'map art' } = {}) {
   return zip(files);
 }
 
-// Map tile corners near the world origin, for the "where to stand" text.
-export const tileStart = v => Math.floor((v + 64) / TILE) * TILE - 64;
 export const mapInfo = (m, { name = 'map art' } = {}) => {
   const slug = buildSlug(m, name), tx = m.sx / TILE, ty = (m.sz - 1) / TILE;
   return {

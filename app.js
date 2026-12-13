@@ -8,6 +8,8 @@ import * as gallery from './gallery.js'; // W6: prebaked examples
 import { mountGuide } from './guide.js'; // w12-guide hook
 import { mountShare } from './share.js';
 import * as cutout from './cutout.js'; // w3-likeness
+import { MODES, isFlat } from './modes.js'; // w10-modes
+import { mapDatapack, mapInfo, mapPixels, TILE } from './mapart.js'; // w10-modes
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -64,11 +66,14 @@ function rebuild() {
   const src = source(), iw = src.naturalWidth || src.width, ih = src.naturalHeight || src.height;
   let W = +$('w').value, H = Math.round(W * ih / iw);
   if (H > 160) { W = Math.max(8, Math.round(W * 160 / H)); H = 160; }
+  const map = S.mode === 'map'; // w10-modes: map art = the whole photo at exactly 128 x 128 per map
+  if (map) [W, H] = mapTiles().map(n => n * TILE);
   inFlight = ++jobs; sentAt = performance.now();
   worker.postMessage({
-    id: inFlight, rgba: pixels(W, H), w: W, h: H, depth: subjectOn() ? S.cut.depth : S.depth,
+    id: inFlight, rgba: map ? coverPixels(W, H) : pixels(W, H), w: W, h: H, depth: map ? null : subjectOn() ? S.cut.depth : S.depth,
     opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked,
-      subject: subjectOn() ? S.cut.ver : 0, statue: subjectOn() && $('statue').checked }, // w3-likeness
+      subject: subjectOn() && !map ? S.cut.ver : 0, statue: subjectOn() && $('statue').checked, // w3-likeness
+      mode: S.mode, stair: $('mapStair').checked }, // w10-modes
   });
 }
 worker.onmessage = ({ data: r }) => {
@@ -83,7 +88,7 @@ worker.onmessage = ({ data: r }) => {
     if (wasTop) S.layer = S.m.sy;
     lr.value = Math.min(S.layer, S.m.sy);
     view.setModel(S.m, r.mesh); view.setLayer(S.layer);
-    drawMats(); drawLayer();
+    drawMats(); drawLayer(); drawMap(r.map); // w10-modes
     performance.measure('blockshot:build', { start: sentAt, detail: { ...r.ms, main: performance.now() - t0, tris: r.mesh.idx.length / 3 } });
     if (!performance.getEntriesByName('blockshot:first-build').length) firstBuild(); // W6
   }
@@ -230,8 +235,9 @@ function showCut() {
   const on = subjectOn();
   $('cutBox').hidden = !S.cut;
   $('c').closest('label').hidden = on; // the depth cut is not needed when the subject is cut out
-  $('statue').closest('label').hidden = !on;
+  $('statue').closest('label').hidden = true; // w10-modes: the Build-as picker drives #statue
   document.querySelector(`[name=cutMode][value=${on ? 'subject' : 'scene'}]`).checked = true;
+  syncModes(); // w10-modes
   labels();
   if (!S.cut) return;
   const cv = $('cutView'), iw = S.img.naturalWidth, ih = S.img.naturalHeight, k = Math.min(1, 480 / Math.max(iw, ih));
@@ -288,6 +294,94 @@ $('cutView').addEventListener('click', async e => {
 });
 if (probe) window.__bs = { view, S }; // proof probe hook
 // ---------- end w3-likeness ----------
+
+// ---------- w10-modes: "Build as" picker (modes.js, mapart.js; owner: w10-modes) ----------
+// Statue and Relief are the w3 builds (#statue is set from here); Mural, Ground and Map art are flat.
+// Map art also shows exactly what the in-game map will show and downloads a datapack that snaps to the map grid.
+S.mode = 'statue';
+document.head.insertAdjacentHTML('beforeend', `<style>
+.modes{display:flex;flex-wrap:wrap;gap:6px}.modes label{flex:1 1 auto}
+.modes input{position:absolute;opacity:0;pointer-events:none}
+.modes span{display:block;text-align:center;font-weight:600;padding:9px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;white-space:nowrap}
+.modes input:checked+span{background:var(--acc);border-color:var(--acc);color:#1b0d00}
+.modes input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
+.modes input:disabled+span{opacity:.45;cursor:default}
+#mapView{width:100%;image-rendering:pixelated;border-radius:6px;margin-top:6px;background:#000}
+#mapHow{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--mute)}</style>`);
+$('slot-controls').insertAdjacentHTML('afterbegin', `
+<div id="modeBox">
+  <b style="font-size:14px">Build as</b>
+  <div class="modes" role="radiogroup" aria-label="Build as">
+    ${Object.entries(MODES).map(([v, t]) =>
+      `<label><input type="radio" name="bmode" value="${v}"${v === 'statue' ? ' checked' : ''}><span>${t}</span></label>`).join('')}
+  </div>
+  <small id="modeHint" style="color:var(--mute)"></small>
+  <div id="mapBox" hidden>
+    <label>Size<select id="mapTiles"><option value="1x1">1 map (128 x 128 blocks)</option><option value="2x1">2 maps wide</option><option value="1x2">2 maps tall</option><option value="2x2">2 x 2 maps</option></select></label>
+    <div class="row" role="radiogroup" aria-label="Map art style">
+      <label class="check"><input type="radio" name="mapStyle" value="flat" checked> Flat: 1 layer</label>
+      <label class="check"><input type="radio" name="mapStyle" id="mapStair" value="stair"> Staircase: 3x the shades</label>
+    </div>
+    <canvas id="mapView" aria-label="What the in-game map will show"></canvas>
+    <small style="color:var(--mute)">Exactly what the map will show in Java Edition (lines = map edges).</small>
+    <button class="go" id="dlMap" style="margin-top:6px">Map art datapack (snaps to the map grid)</button>
+    <ol id="mapHow"></ol>
+  </div>
+</div>`);
+const HINTS = {
+  statue: 'Cut-out subject, free-standing and rounded.', relief: 'The photo pops out of a wall, by depth.',
+  mural: 'Flat upright picture, 1 block thick.', ground: 'Flat picture on the ground, 1 block thick. See it from above.',
+  map: 'Made for in-game maps: hold a map over it and the map shows your photo.',
+};
+const mapTiles = () => $('mapTiles').value.split('x').map(Number);
+function syncModes() {
+  const statueOk = subjectOn(), m = S.mode;
+  document.querySelector('[name=bmode][value=statue]').disabled = !statueOk;
+  $('statue').checked = m === 'statue';
+  $('modeHint').textContent = m === 'statue' && !statueOk ? 'Statue needs a cut-out subject, so this is a relief for now.' : HINTS[m];
+  $('w').closest('label').hidden = m === 'map';
+  $('d').closest('label').hidden = isFlat(m);
+  $('c').closest('label').hidden = subjectOn() || m === 'map';
+  $('solid').closest('label').hidden = isFlat(m);
+  $('mapBox').hidden = m !== 'map';
+}
+for (const r of document.querySelectorAll('[name=bmode]')) r.addEventListener('change', () => { S.mode = r.value; syncModes(); labels(); rebuild(); });
+for (const r of document.querySelectorAll('[name=mapStyle]')) r.addEventListener('change', rebuild);
+$('mapTiles').addEventListener('change', rebuild);
+// the whole photo, centre-cropped to the map's shape (a map has no empty pixels)
+let cover = { img: null, key: '', data: null };
+function coverPixels(W, H) {
+  if (cover.img === S.img && cover.key === W + 'x' + H) return cover.data;
+  const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height, k = Math.max(W / iw, H / ih);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+  g.drawImage(S.img, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k);
+  cover = { img: S.img, key: W + 'x' + H, data: g.getImageData(0, 0, W, H).data };
+  return cover.data;
+}
+function drawMap(bytes) {
+  if (!bytes || S.mode !== 'map') return;
+  const m = S.m, W = m.sx, H = m.sz - 1, k = 3, cv = $('mapView');
+  cv.width = W * k; cv.height = H * k;
+  const t = document.createElement('canvas'); t.width = W; t.height = H;
+  t.getContext('2d').putImageData(new ImageData(mapPixels(bytes), W, H), 0, 0);
+  const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(t, 0, 0, W * k, H * k);
+  g.fillStyle = '#fff8';
+  for (let x = TILE; x < W; x += TILE) g.fillRect(x * k - 1, 0, 2, H * k);
+  for (let y = TILE; y < H; y += TILE) g.fillRect(0, y * k - 1, W * k, 2);
+  $('mapHow').innerHTML = mapInfo(m).steps.map(s => `<li>${esc(s)}</li>`).join('');
+  if (probe) window.__map = bytes; // proof probe hook
+}
+$('dlMap').addEventListener('click', async () => {
+  if (!S.m || S.mode !== 'map') return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([await mapDatapack(S.m)], { type: 'application/zip' }));
+  a.download = mapInfo(S.m).file;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+syncModes();
+// ---------- end w10-modes ----------
 
 labels();
 

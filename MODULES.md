@@ -16,6 +16,9 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `depth.js` | depth model load + run | API below |
 | `live.js` | live webcam mirror: camera, per-frame depth + build, Freeze, Stop | API below |
 | `cutout.js` | subject cutout model (SlimSAM, Apache-2.0), auto prompt + tap to pick, masked crop | API below |
+| `modes.js` | build modes besides Statue/Relief: mural, ground mosaic, map art (pure) | API below |
+| `mapart.js` | map art: map-color quantize, staircase heights, exact map preview bytes, grid-aligned Java datapack (pure) | API below |
+| `mapcolors.js` | GENERATED map color of every palette block + map shades, from the game's code (`tools/mapcolors/build.sh`) | |
 
 ## Mount slots (index.html)
 
@@ -30,7 +33,8 @@ Each is a `<div>` with `display:contents`, so it adds no box and no gap; render 
 
 ## Voxel model
 
-`{ sx, sy, sz, grid: Int16Array, total, counts: Map<blockIndex, n> }`, `grid[(y*sz + z)*sx + x]`, `-1` = air. Front faces +Z (south).
+`{ sx, sy, sz, grid: Int16Array, total, counts: Map<blockIndex, n>, lie?: true }`, `grid[(y*sz + z)*sx + x]`, `-1` = air. Front faces +Z (south).
+`lie` (ground mosaic, map art): the build lies on the ground; view3d frames it from above.
 
 ## Worker messages (`pipeline.worker.js`)
 
@@ -41,9 +45,10 @@ Request (main -> worker):
   alpha?: Uint8Array w*h,   // optional cutout mask; default = rgba alpha
   opts: { palette, dither (0..1), maxDepth (blocks), cut (0..1), solid,
           subject: 0 | maskVersion,   // non-zero: rgba is the cut-out subject (mask in rgba alpha), depth is cropped to it
-          statue: bool } }             // with subject: two-sided free-standing build; maxDepth/20 = thickness scale
+          statue: bool,                // with subject: two-sided free-standing build; maxDepth/20 = thickness scale
+          mode?: 'mural' | 'ground' | 'map', stair?: bool } }  // w10 build modes; map: rgba is the whole photo at 128*n x 128*m, depth null
 ```
-Response (worker -> main): `{ id, model, mesh, ms: { model, mesh } }` or `{ id, error }`.
+Response (worker -> main): `{ id, model, mesh, ms: { model, mesh }, map }` or `{ id, error }`. `map` (map mode only): the bytes the in-game map will hold, `color*4 + shade`, index `x + z*w`.
 `model.grid` and the `mesh` arrays are transferred. `mesh` is the output of `meshModel` (below).
 
 Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job runs only mark it dirty; when the reply lands the newest settings are sent. Replies for an older photo are dropped (`validFrom`).
@@ -92,3 +97,10 @@ In statue mode `sz` is back + front thickness: z < center plane is the back half
 ## Timing
 
 Each applied build records `performance.measure('blockshot:build', { detail: { model, mesh, main, tris } })` (worker ms for model and mesh, main-thread ms to apply).
+
+## modes.js / mapart.js
+
+- `buildMode(mode, { rgba, keep, w, h, opts })` -> `{ model, map? }`. Mural = relief with no depth (sz 1); ground = the mural laid flat (image top = north), only blocks whose top looks like their side; map = `buildMapArt`.
+- `buildMapArt(rgba, w, h, { palette, stair, dither, maxRun })` -> `{ model, map, maxHeight }`. Model z = 0 is a reference row north of the picture (the map reads it for the first row's shade); picture rows are z 1..h; one block per column. Flat: NORMAL shade only. Staircase: heights from the shades (higher than north = HIGH, level = NORMAL, lower = LOW), runs capped at `maxRun` (40) so the build stays under 42 tall.
+- `mapPixels(map)` -> RGBA of exactly what the map shows. `mapDatapack(model)` -> Java datapack zip whose `/function blockshot:<slug>` snaps to the 128-block map grid the runner stands in (x, z = -64 + 128k) and places the art there at feet height, no rotation. `mapInfo(model)` -> file name, command, steps.
+- Map colors are Java 26.3's (proven in game, `test/game-modes.sh`); Bedrock maps are not covered.
