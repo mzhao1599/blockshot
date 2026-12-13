@@ -81,7 +81,8 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     r.worker = new Worker(new URL('./pipeline.worker.js', import.meta.url), { type: 'module' });
     r.worker.onmessage = e => onBuilt(r, e.data);
     r.worker.onerror = e => console.error('live worker', e.message || e);
-    for (const b of document.querySelectorAll('#slot-export button')) b.disabled = true; // exports would save the old photo
+    r.locked = [...document.querySelectorAll('#slot-export button:not(:disabled)')]; // exports would save the old photo
+    for (const b of r.locked) b.disabled = true;
     live.on = true;
     view.resetFraming(); view.setLayer(Infinity);
     btn.textContent = 'Stop live mirror'; btn.disabled = false;
@@ -190,12 +191,12 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     if (res.error) console.error(res.error);
     else {
       push(stats.buildMs, performance.now() - r.sent);
-      if (r.prev) { // flicker measure: share of columns whose front changed since the last build
+      if (r.prev) { // flicker measure (?livetest only): share of grid cells that changed since the last build
         let ch = 0; const a = r.prev, b = res.model.grid;
         for (let i = 0; i < a.length; i++) if ((a[i] < 0) !== (b[i] < 0)) ch++;
         push(stats.changed, ch / a.length);
       }
-      r.prev = res.model.grid.slice();
+      if (test !== null) r.prev = res.model.grid.slice();
       view.setModel(res.model, res.mesh);
       stats.built++;
       const now = performance.now(); r.times.push(now);
@@ -246,7 +247,7 @@ export function mountLive({ slot, view, useImage, rebuild, status, live }) {
     if (r.c) r.c.width = r.c.height = 0;
     if (r.s) r.s.width = r.s.height = 0;
     r.ui?.remove();
-    for (const b of document.querySelectorAll('#slot-export button')) b.disabled = false;
+    for (const b of r.locked || []) b.disabled = false; // only the ones live mode disabled
     live.on = false;
     btn.textContent = 'Live mirror: use your camera'; btn.disabled = false;
     view.resetFraming();
