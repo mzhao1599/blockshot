@@ -55,7 +55,10 @@ for ci, case in enumerate(cases):
                 bp = {**bp, 'weirdo_direction': CW_W[(CW_W.index(bp['weirdo_direction']) + 'nesw'.index(fc)) % 4]}
             if spot == 'mcs': want[(X + x, Y + y, Z + z)] = bn + states(bp); continue  # lower corner, no turn
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = bn + states(bp)
-        xs = [p[0] for p in want] + [X]; zs = [p[2] for p in want] + [Z]
+        # tick the whole box the structure loads into, not just its blocks: /structure load does nothing if part
+        # of the box is in an unloaded chunk (a build with empty edge columns failed this way)
+        box = [(X, Z), (X + sx - 1, Z + sz - 1)] if spot == 'mcs' else [(X + fx * (GAP + a) + rx * (b - sx // 2), Z + fz * (GAP + a) + rz * (b - sx // 2)) for a in (0, sz - 1) for b in (0, sx - 1)]
+        xs = [p[0] for p in want] + [X] + [c[0] for c in box]; zs = [p[2] for p in want] + [Z] + [c[1] for c in box]
         area.append(f'tickingarea add {min(xs) - 2} {Y} {min(zs) - 2} {max(xs) + 2} {Y} {max(zs) + 2} bs{si}')
         if exp['clearAir'] or case in PREFILL:  # box full of stone first: written air clears it, void leaves it
             if spot == 'mcs': corners = [(X, Z), (X + sx - 1, Z + sz - 1)]
