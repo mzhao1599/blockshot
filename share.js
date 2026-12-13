@@ -4,6 +4,7 @@
 // mp4-muxer is MIT (deprecated in favour of Mediabunny, MPL-2.0); the pinned build is small,
 // stable and does all we need, and MIT keeps the licence story simple.
 import { SITE_URL } from './config.js';
+import { lock } from './lock.js';
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs';
 const ZOOM = 1.25, FPS = 30, INTRO = 1, RISE = 4, SWING = 3.5, END = 1; // seconds
@@ -216,6 +217,7 @@ function download(file) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
+// Returns { setReady(ok) }: share stays off until the build on show has depth (else the clip is flat).
 export function mountShare(slot, { view, get }) {
   const box = document.createElement('div');
   box.style.cssText = 'display:flex;flex-direction:column;gap:10px';
@@ -240,7 +242,7 @@ export function mountShare(slot, { view, get }) {
   go.addEventListener('click', async () => {
     const { img, model: m } = get();
     if (busy || !m || !img) return;
-    busy = true; go.disabled = true; out.style.display = 'none'; bar.hidden = false; box.dataset.state = 'busy';
+    busy = true; lock(go, 'busy'); out.style.display = 'none'; bar.hidden = false; box.dataset.state = 'busy';
     const what = q('#shareWhat').value.trim(), title = `My ${what || 'build'} in Minecraft`;
     const t0 = performance.now();
     try {
@@ -273,7 +275,7 @@ export function mountShare(slot, { view, get }) {
       out.style.display = 'flex'; box.dataset.state = 'ready';
     } catch (e) {
       console.error(e); msg('Could not make the clip here: ' + (e.message || e)); box.dataset.state = 'error';
-    } finally { busy = false; go.disabled = false; bar.hidden = true; fill.style.width = '0'; }
+    } finally { busy = false; lock(go, 'busy', false); bar.hidden = true; fill.style.width = '0'; }
   });
 
   // navigator.share needs a fresh tap, so sharing is its own button after the clip is made
@@ -289,4 +291,13 @@ export function mountShare(slot, { view, get }) {
     try { await navigator.clipboard.writeText(LINK); msg('Link copied: ' + LINK); }
     catch { msg('Copy this link: ' + LINK); }
   });
+  const WAIT = 'Share turns on when the 3D depth is ready.';
+  lock(go, 'depth');
+  return {
+    setReady(ok) {
+      lock(go, 'depth', !ok);
+      const now = q('#shareMsg').textContent;
+      if (!busy && (ok ? now === WAIT : !now)) msg(ok ? '' : WAIT);
+    },
+  };
 }

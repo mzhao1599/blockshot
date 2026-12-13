@@ -3,7 +3,7 @@
 const LIB = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
 const ID = 'onnx-community/depth-anything-v2-small';
 
-let modelP = null, device = null, onProgress = () => {}, idle = 0;
+let modelP = null, device = null, onProgress = () => {}, idle = 0, kept = 0;
 const IDLE_MS = 90000; // free the model after this long unused (phones); the next photo reloads it from the browser cache
 // start loading on `dev`; a failed load is forgotten so the next call retries
 const start = dev => { modelP = load(dev); modelP.catch(() => { modelP = null; }); return modelP; };
@@ -53,15 +53,24 @@ export async function estimate(src) {
     model = await start('wasm');
     out = await model(src);
   }
-  clearTimeout(idle);
-  idle = setTimeout(release, IDLE_MS);
+  later();
   const d = out.depth;
   return { data: Float32Array.from(d.data), w: d.width, h: d.height };
 }
 
-// Free the model's memory now; ensure() loads it again when needed.
+function later() { clearTimeout(idle); if (!kept) idle = setTimeout(release, IDLE_MS); }
+// Keep the model loaded while a caller uses it directly (live mirror): release() waits for the
+// returned let-go function, then the idle timer starts again.
+export function retain() {
+  kept++; clearTimeout(idle);
+  let done = false;
+  return () => { if (!done) { done = true; kept--; later(); } };
+}
+
+// Free the model's memory now (not while retained); ensure() loads it again when needed.
 export async function release() {
   clearTimeout(idle);
+  if (kept) return;
   const p = modelP;
   modelP = null;
   if (p) try { await (await p).dispose(); } catch { /* already gone */ }

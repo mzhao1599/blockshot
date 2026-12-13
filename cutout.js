@@ -71,9 +71,9 @@ async function embed(url) {
 
 // Run the decoder for one prompt. pts: [[nx, ny, label]] in 0..1 of the photo (label 1 = subject,
 // 0 = not subject). Returns 3 candidate masks. (This ONNX export has no box input.)
-async function decode(pts) {
+async function decode(e, pts) {
   const model = await ensure();
-  const { emb, rw, rh } = cur, T = lib.Tensor;
+  const { emb, rw, rh } = e, T = lib.Tensor; // the caller's own embedding: a newer photo may have replaced `cur` meanwhile
   const inp = { ...emb };
   if (pts.length) {
     inp.input_points = new T('float32', Float32Array.from(pts.flatMap(([x, y]) => [x * rw, y * rh])), [1, 1, pts.length, 2]);
@@ -152,15 +152,15 @@ const CORNERS = [[0.02, 0.02, 0], [0.98, 0.02, 0], [0.02, 0.98, 0], [0.98, 0.98,
 // Returns { mask, found, cov, score, all } where mask is from toMask() and found says whether
 // it looks like a real subject (5–85% of the frame, a decent score, nearer than its surroundings).
 export async function auto(url, depth) {
-  await embed(url);
-  let g = null, cands = (await decode([[0.5, 0.5, 1], ...CORNERS])).map(c => ({ ...c, from: 'centre' }));
+  const e = await embed(url);
+  let g = null, cands = (await decode(e, [[0.5, 0.5, 1], ...CORNERS])).map(c => ({ ...c, from: 'centre' }));
   if (depth) {
     const { mw, mh } = cands[0];
     g = depthGrid(depth, mw, mh);
     const blob = nearBlob(g, mw, mh);
     if (blob) {
-      cands.push(...(await decode([[...blob, 1], ...CORNERS])).map(c => ({ ...c, from: 'near' })));
-      cands.push(...(await decode([[...blob, 1]])).map(c => ({ ...c, from: 'near1' }))); // same point, no corner negatives
+      cands.push(...(await decode(e, [[...blob, 1], ...CORNERS])).map(c => ({ ...c, from: 'near' })));
+      cands.push(...(await decode(e, [[...blob, 1]])).map(c => ({ ...c, from: 'near1' }))); // same point, no corner negatives
     }
   }
   cands = cands.map(c => judge(c, g)).filter(c => c.cov >= 0.05 && c.cov <= 0.85).sort((a, b) => b.score - a.score);
@@ -173,8 +173,7 @@ export async function auto(url, depth) {
 }
 // Pick the subject at a click (nx, ny in 0..1 of the photo).
 export async function pick(url, nx, ny, depth) {
-  await embed(url);
-  const raw = await decode([[nx, ny, 1]]), g = depth ? depthGrid(depth, raw[0].mw, raw[0].mh) : null;
+  const raw = await decode(await embed(url), [[nx, ny, 1]]), g = depth ? depthGrid(depth, raw[0].mw, raw[0].mh) : null;
   const cands = raw.map(c => judge(c, g));
   later();
   const ok = cands.filter(c => c.cov >= 0.01);

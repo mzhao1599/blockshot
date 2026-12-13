@@ -37,6 +37,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,.drop:focus-visibl
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
 #view{position:relative;background:var(--sky);border-radius:12px;overflow:hidden;min-height:440px;height:min(68vh,640px)}
 #view canvas{display:block;width:100%;height:100%;touch-action:none}
+@media(pointer:coarse){#view canvas{touch-action:pan-y!important}} /* phones: an up/down swipe on the 3D view scrolls the page; sideways spins, pinch zooms (beats OrbitControls' inline none) */
 #stats{position:absolute;left:12px;bottom:10px;background:light-dark(#ffffffd9,#0b1620d9);padding:6px 10px;border-radius:8px;font-size:14px}
 #hint{position:absolute;right:12px;bottom:10px;font-size:13px;opacity:.75}
 section.wrap{padding-block:10px 40px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
@@ -67,7 +68,7 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
     </div>
     <button id="sample">Try a sample photo</button>
     </div>
-    <div id="status">Loading…</div>
+    <div id="status" role="status" aria-live="polite">Loading…</div>
     <div class="bar"><i id="prog"></i></div>
     <div id="slot-controls">
     <label>Width in blocks <span id="wv"></span><input type="range" id="w" min="24" max="160" value="80"></label>
@@ -78,8 +79,7 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
     <label class="check"><input type="checkbox" id="solid"> Solid back (more blocks, closed from behind)</label>
     </div>
     <div id="slot-export">
-    <div class="row"><button class="go" id="dlL">.litematic</button><button class="go" id="dlS">.schem</button></div>
-    <small style="color:var(--mute)">.litematic for the Litematica mod. .schem for WorldEdit, FAWE or Axiom. The front of the build faces south.</small>
+    <div class="row" id="guideRow"></div>
     </div>
     <div id="slot-share"></div>
   </aside>
@@ -98,7 +98,30 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 </section>
 </div>
 <footer>Block colors are approximate averages of each texture. Not affiliated with Mojang or Microsoft.</footer>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
-<script type="module" src="app.js"></script>
+<script>
+// Versioned module URLs (MODULES.md): bump VERSION on every deploy. Every module in MODULES loads as
+// name.js?v=VERSION through the import map below (the worker reads it from its own URL), so a page
+// never mixes files from two deploys. A module missing from MODULES loads unversioned: test/versions.mjs checks.
+const VERSION = '2026-12-13.1';
+const MODULES = ['app', 'core', 'palette', 'mesh', 'nbt', 'zip', 'export-common', 'export-java', 'export-bedrock', 'ingame', 'lock',
+  'view3d', 'depth', 'cutout', 'live', 'gallery', 'guide', 'share', 'config',
+  'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'song', 'redstone'];
+// Safety net: an uncaught error shows a plain message in #status instead of a page stuck on "Loading…".
+function oops(err) {
+  console.error('blockshot:', err);
+  const s = document.getElementById('status'), text = String(err && (err.message || err));
+  if (!s || /ResizeObserver/.test(text)) return;
+  s.textContent = err && err.userMessage ? err.userMessage
+    : /does not provide an export|import not found|binding name|dynamically imported module|Importing a module script failed|could not load/i.test(text) ? 'Blockshot was just updated, or a file failed to load. Reload the page.'
+    : s.textContent === 'Loading…' ? 'Blockshot could not start. Reload the page; if that does not help, try another browser.'
+    : 'Something went wrong (details in the browser console). If the page stops working, reload it.';
+}
+addEventListener('error', e => oops(e.error || e.message));
+addEventListener('unhandledrejection', e => oops(e.reason));
+const map = { imports: { three: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js', 'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/' } };
+for (const m of MODULES) map.imports[`./${m}.js`] = `./${m}.js?v=${VERSION}`;
+document.head.append(Object.assign(document.createElement('script'), { type: 'importmap', textContent: JSON.stringify(map) }));
+document.body.append(Object.assign(document.createElement('script'), { type: 'module', src: `./app.js?v=${VERSION}`, onerror: () => oops(new Error('app.js could not load')) }));
+</script>
 </body>
 </html>

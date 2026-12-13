@@ -4,6 +4,9 @@
 // Block list with measured colors lives in palette.js (generated from the game jar; see tools/palette).
 import { BLOCKS, available } from './palette.js';
 export { BLOCKS, available };
+// Fingerprint of the block list. Grids carry palette indexes, so the worker's copy of palette.js (which a
+// worker can't version: MODULES.md) must match the page's; the worker sends this with every build.
+export const PALETTE_SIG = BLOCKS.length + ':' + BLOCKS.reduce((h, b) => [...b.id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), h), 2166136261 >>> 0);
 
 // Blocks that change by themselves once placed (dirt turns to grass in light; Bedrock test 2026-12-13).
 const UNSTABLE = new Set(['dirt']);

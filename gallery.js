@@ -39,7 +39,8 @@ export async function decodeDepth(url) {
   g.drawImage(bmp, 0, 0);
   const px = g.getImageData(0, 0, bmp.width, bmp.height).data, data = new Float32Array(bmp.width * bmp.height);
   for (let p = 0; p < data.length; p++) data[p] = px[p * 4];
-  return { data, w: bmp.width, h: bmp.height };
+  bmp.close(); // frees the decoded pixels now (a closed bitmap reports 0 x 0, so read sizes from c)
+  return { data, w: c.width, h: c.height };
 }
 
 const loaded = new Map();
