@@ -14,7 +14,7 @@ JAR=${JAR:-$HOME/.claude/orchestrator-state/blockshot/rig/server.jar}
 PORT=${PORT:-25590}
 PY=${PY:-python3}
 W=${1:-test-out/game-java}
-CASES="wide air small states"
+CASES=${CASES:-wide air small states}
 
 [ "${ACCEPT_EULA:-}" = 1 ] || { echo "refusing: set ACCEPT_EULA=1 only once the EULA has been accepted by its owner"; exit 2; }
 "$JAVA" -version >/dev/null 2>&1 || { echo "no java at $JAVA"; exit 2; }
@@ -24,7 +24,7 @@ rm -rf "$W"; mkdir -p "$W/world/datapacks"
 TARGET=${TARGET:-} node test/make-game.mjs "$W/exports" >/dev/null
 for c in $CASES; do cp "$W/exports/$c.datapack.zip" "$W/world/datapacks/bs_$c.zip"; done
 "$PY" test/game_cmds.py "$W/exports" $CASES > "$W/cmds.txt" 2> "$W/expect.txt"
-EXPECT=$(awk '{print $2}' "$W/expect.txt")
+EXPECT=$(awk '/^EXPECT/{print $2}' "$W/expect.txt")
 
 cp "$JAR" "$W/server.jar"
 echo "eula=true" > "$W/eula.txt"
@@ -73,4 +73,18 @@ echo "packs: $(grep -o 'There are [0-9]* data pack.*' "$W/log.txt" | tail -1)"
 echo "checks: ok=$OK expected=$EXPECT failures=$BAD"
 [ -n "$PACKERR" ] && { echo "pack errors:"; echo "$PACKERR" | head -20; }
 grep 'BSFAIL' "$W/log.txt" | head -10 || true
-if [ "${OK:-0}" = "$EXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ]; then echo "GAME PASS"; else exit 1; fi
+# w11-museum: every sign's text, read back with /data get block (quotes may print escaped, so drop backslashes)
+SIGNS=ok; grep -q '^SIGN' "$W/expect.txt" && SIGNS=$("$PY" - "$W" <<'PYEOF'
+import json, sys
+W = sys.argv[1]; log = open(f'{W}/log.txt', encoding='utf-8').read().replace('\\', '')
+want = [l.split(' ', 4) for l in open(f'{W}/expect.txt', encoding='utf-8') if l.startswith('SIGN')]
+bad = []
+for _, x, y, z, lines in want:
+    row = next((r for r in log.splitlines() if f'{x}, {y}, {z} has the following block data' in r), '')
+    if not row or not all(t in row for t in json.loads(lines) if t): bad.append((x, y, z, lines.strip(), row[-160:]))
+print(f'signs read back: {len(want) - len(bad)} of {len(want)}', file=sys.stderr)
+for b in bad[:5]: print('  SIGNFAIL', b, file=sys.stderr)
+print('ok' if not bad else 'bad')
+PYEOF
+)
+if [ "${OK:-0}" = "$EXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ] && [ "$SIGNS" = ok ]; then echo "GAME PASS"; else exit 1; fi

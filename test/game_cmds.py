@@ -9,7 +9,7 @@ GAP, Y = 2, -60  # superflat: grass top at -61, feet at -60
 FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0, 1), -90), 'w': ((-1, 0), (0, -1), 90)}
 d, cases = sys.argv[1], sys.argv[2:]
 out, expect = ['scoreboard objectives add bs dummy', 'scoreboard players set ok bs 0', 'scoreboard players set bad bs 0'], 0
-load, place, check = [], [], []
+load, place, check, signs = [], [], [], []
 for ci, case in enumerate(cases):
     exp = json.load(open(f'{d}/{case}.json')); sx, sy, sz = exp['size']; slug = exp['slug']
     for si, spot in enumerate(['console', 'n', 's', 'e', 'w']):
@@ -21,6 +21,8 @@ for ci, case in enumerate(cases):
             fwd, lat = GAP + (sz - 1 - z), x - sx // 2
             if 'axis' in jp and fc in 'ew':  # /place turns x/z axes a quarter turn
                 jp = {**jp, 'axis': {'x': 'z', 'z': 'x'}.get(jp['axis'], jp['axis'])}
+            if 'rotation' in jp:  # w11-museum: a standing sign turns with the build
+                jp = {**jp, 'rotation': str((int(jp['rotation']) + {'n': 0, 's': 8, 'e': 4, 'w': 12}[fc]) % 16)}
             props = ','.join(f'{k}={v}' for k, v in jp.items())
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = jn + (f'[{props}]' if props else '')
         xs = [p[0] for p in want]; zs = [p[2] for p in want]
@@ -44,6 +46,10 @@ for ci, case in enumerate(cases):
             check.append(f'execute if block {x} {y} {z} {name} run scoreboard players add ok bs 1')
             check.append(f'execute unless block {x} {y} {z} {name} run say BSFAIL {case} {spot} {x} {y} {z} {name}')
         expect += len(want)
+        for x, y, z, title, lines in exp.get('signs', []):  # w11-museum: read each sign's text back
+            fwd, lat = GAP + (sz - 1 - z), x - sx // 2; p = (X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)
+            signs.append(f'data get block {p[0]} {p[1]} {p[2]} front_text')
+            print(f'SIGN {p[0]} {p[1]} {p[2]} ' + json.dumps(lines), file=sys.stderr)
 # forceloaded chunks load over the next ticks: the shell pauses at each #WAIT
-print('\n'.join(out + load)); print('#WAIT'); print('\n'.join(place)); print('#WAIT'); print('\n'.join(check + ['scoreboard players get ok bs', 'say BSDONE']))
+print('\n'.join(out + load)); print('#WAIT'); print('\n'.join(place)); print('#WAIT'); print('\n'.join(check + signs + ['scoreboard players get ok bs', 'say BSDONE']))
 print(f'EXPECT {expect}', file=sys.stderr)
