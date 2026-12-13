@@ -4,6 +4,7 @@ import { BLOCKS, stacks } from './core.js';
 import { litematic, schem } from './nbt.js';
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
+import { mountGuide } from './guide.js'; // w12-guide hook
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -167,6 +168,16 @@ async function save(kind) {
 }
 $('dlL').addEventListener('click', () => save('l'));
 $('dlS').addEventListener('click', () => save('s'));
+
+// ---------- w12-guide hook: printable survival guide button (all logic lives in guide.js) ----------
+mountGuide({
+  slot: $('slot-export'), BLOCKS, getModel: () => S.m, getPhoto: () => S.img,
+  getRender: async () => { // one frame from the front-right with every layer shown
+    let url = null;
+    await view.capture({ width: 900, height: 675, fps: 1, seconds: 1, path: 'reveal', onFrame: c => { url = c.toDataURL('image/jpeg', 0.88); } });
+    return url;
+  },
+});
 
 // ---------- start with a drawn scene so the page works at once ----------
 function starter() {
