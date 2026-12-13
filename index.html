@@ -25,7 +25,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--sky:light-dark(#8fd0ff,#0f2233);--bg:light-dark(#f4f8fb,#0b1620);--card:light-dark(#fff,#13212d);--ink:light-dark(#10202c,#e6f0f6);--mute:light-dark(#4b5b66,#9fb1bd);--grass:#4f9a2a;--dirt:#7a5232;--acc:#ff7a1a;--acc-ink:#1b0d00;--line:light-dark(#c9d6df,#2b4256)}
+:root{color-scheme:light dark;--sky:light-dark(#8fd0ff,#0f2233);--bg:light-dark(#f4f8fb,#0b1620);--card:light-dark(#fff,#13212d);--ink:light-dark(#10202c,#e6f0f6);--mute:light-dark(#4b5b66,#9fb1bd);--grass:#4f9a2a;--dirt:#7a5232;--acc:#ff7a1a;--acc-ink:#1b0d00;--line:light-dark(#c9d6df,#2b4256);--edge:light-dark(#7d8d98,#5f7a8f)} /* --edge: borders of controls, 3:1 against their background */
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -44,12 +44,12 @@ main.app{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-block
 @media(min-width:821px){main.app{grid-template-columns:minmax(0,1fr) minmax(0,340px);gap:24px;padding-block:16px 24px}}
 .stage{display:flex;flex-direction:column;gap:8px}
 aside{display:flex;flex-direction:column;gap:14px}
-.switch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.switch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:4px;background:var(--card);border:1px solid var(--edge);border-radius:12px}
 .switch input,.chips input{position:absolute;opacity:0;pointer-events:none}
 .switch span{display:block;text-align:center;font-weight:600;padding:8px 4px;border-radius:9px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
 @media(max-width:400px){.switch span{font-size:14px}}
 .switch input:checked+span{background:var(--ink);color:var(--bg)}
-.switch input:focus-visible+span,.chips input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
+.switch input:focus-visible+span,.chips input:focus-visible+span,.modes input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
 #view{position:relative;background:var(--sky);border-radius:12px;overflow:hidden;height:min(42vh,400px);min-height:280px}
 @media(min-width:821px){#view{height:clamp(340px,calc(100vh - 440px),600px);min-height:0}}
 #view canvas{display:block;width:100%;height:100%;touch-action:none}
@@ -64,31 +64,34 @@ button.big{font-size:18px}
 #status{font-size:14px;color:var(--mute);min-height:1.5em}
 .bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
 /* controls */
-.drop{border:2px dashed var(--line);border-radius:10px;padding:12px;text-align:center;background:var(--card);cursor:pointer}
+.drop{border:2px dashed var(--edge);border-radius:10px;padding:12px;text-align:center;background:var(--card);cursor:pointer}
 .drop.over{border-color:var(--acc)}
 .drop img{max-width:100%;max-height:120px;display:block;margin:0 auto 8px;border-radius:6px}
 .drop img:not([src]){display:none}
 label{display:block;font-size:14px;font-weight:600}
 label span{float:right;font-weight:400;color:var(--mute)}
 .switch span,.chips span,.modes span{float:none}
-#liveBtn{background:var(--card);border-color:var(--line);color:var(--ink)} /* one orange action per screen: the live mirror is a second way in */
+/* controls first (a size or mode tap lands next to the view on phones); the other ways in after them */
+#photoPanel #drop,#photoPanel #liveBtn{order:2}#photoPanel #fine{order:3}
+#liveBtn{background:var(--card);border-color:var(--edge);color:var(--ink)} /* one orange action per screen: the live mirror is a second way in */
 input[type=range]{width:100%;height:28px;accent-color:var(--acc)}
-select,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;width:100%;cursor:pointer}
+select,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--edge);background:var(--card);color:var(--ink);padding:0 12px;width:100%;cursor:pointer}
 button.go{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
 button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 .row{display:flex;gap:8px}
 .check{display:flex;gap:8px;align-items:center;font-weight:400}
 .check input{width:20px;height:20px;accent-color:var(--acc)}
 .box-h{display:block;font-size:14px;font-weight:600;margin:0 0 4px}
 .chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.chips span{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:600;font-size:14px;line-height:1.15;padding:7px 2px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer}
+.chips span{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:600;font-size:14px;line-height:1.15;padding:7px 2px;min-height:48px;border:1px solid var(--edge);border-radius:8px;background:var(--card);cursor:pointer}
+.modes span{border-color:var(--edge)!important}
 .chips small{font-weight:400;font-size:12px;color:var(--mute)}
 .chips input:checked+span{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
 .chips input:checked+span small{color:var(--acc-ink)}
 .chips input:disabled+span{opacity:.45;cursor:default}
 .hint{font-size:13px;color:var(--mute);display:block;margin-top:4px}
-details.fine{border:1px solid var(--line);border-radius:10px;background:var(--card)}
+details.fine{border:1px solid var(--edge);border-radius:10px;background:var(--card)}
 details.fine>summary{cursor:pointer;font-weight:600;padding:10px 12px;list-style-position:inside}
 details.fine>div{display:flex;flex-direction:column;gap:12px;padding:0 12px 12px}
 /* export sheet: a bottom sheet on phones, a centred panel on desktop */
@@ -103,7 +106,7 @@ dialog#sheet::backdrop{background:#0009}
 #sheet[data-show=game] #sheetShare,#sheet[data-show=share] #sheetGame,#sheet:not([data-show=song]) #sheetSong,#sheet[data-show=song] #sheetGame,#sheet[data-show=song] #sheetShare{display:none}
 #sheet .ig-h{display:none}
 #sheet .minor{font-size:14px;font-weight:600;color:var(--mute);margin:6px 0 -4px;border-top:1px solid var(--line);padding-top:12px}
-#sheet #dlGuide{background:var(--card);border-color:var(--line);color:var(--ink)}
+#sheet #dlGuide{background:var(--card);border-color:var(--edge);color:var(--ink)}
 /* below: shopping list, layer guide, how it works */
 section.wrap{padding-block:8px 32px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @media(min-width:821px){section.wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}}

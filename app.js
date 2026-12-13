@@ -324,7 +324,7 @@ async function runCutout(mine) {
     status('Finding the subject…');
     const r = await cutout.auto(S.url, S.depth);
     if (mine !== S.busy) return;
-    status(r.found ? 'Done. The subject is cut out as a free-standing statue. Drag to spin it.' : 'Done. No clear subject, so this keeps the whole scene.');
+    status(r.found ? 'Done. The subject is cut out as a free-standing statue. Drag to spin it.' : 'Done. No clear subject, so this keeps the whole scene.'); prog(0);
     if (r.mask) setMask(r.mask, r.found); else showCut();
     cutHint(r.found ? TAP_HINT : 'No clear subject, so this keeps the whole scene. Tap something in the photo to cut it out.');
     if (probe) window.__cut = r.all; // candidate scores for the proof probe
@@ -370,7 +370,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .modes input{position:absolute;opacity:0;pointer-events:none}
 .modes span{display:block;text-align:center;font-weight:600;padding:9px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;white-space:nowrap}
 .modes input:checked+span{background:var(--acc);border-color:var(--acc);color:#1b0d00}
-.modes input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
+.modes input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
 .modes input:disabled+span{opacity:.45;cursor:default}
 #mapView{width:100%;image-rendering:pixelated;border-radius:6px;margin-top:6px;background:#000}
 #mapHow{margin:4px 0 0;padding-left:18px;font-size:13px;color:var(--mute)}</style>`);
