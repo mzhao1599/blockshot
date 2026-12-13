@@ -28,7 +28,7 @@ for (const [name, [song, opts]] of Object.entries(cases)) {
     const own = (p, f) => { const B = structuredClone(mm.blocks[mm.grid[p]]); f(B); mm.blocks.push(B); mm.grid[p] = mm.blocks.length - 1; };
     const nb = m.notes.find(n => n.note < 24 && n.tick > 40), np = (nb.y * m.sz + nb.z) * m.sx + nb.x;
     own(np, B => { B.note += 1; B.java.props.note = String(B.note); });
-    const rp = mm.grid.findIndex((b, p) => b >= 0 && mm.blocks[b].kind === 'repeater' && mm.blocks[b].delay < 4 && p > np);
+    const rc = m.path.findLast(c => c.k === 'rep' && c.delay < 4), rp = (1 * m.sz + rc.z) * m.sx + rc.x; // late in the song: shifts the notes after it
     own(rp, B => { B.delay += 1; B.java.props.delay = String(B.delay); B.bedrock.states.repeater_delay = B.delay - 1; });
     console.error(`mutated: note at ${nb.x},${nb.y},${nb.z} +1, repeater at cell ${rp} +1 tick`);
   }
