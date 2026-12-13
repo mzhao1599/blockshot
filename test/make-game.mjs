@@ -1,12 +1,12 @@
 // Writes the no-mod game exports for several test models plus the expected voxels (by block id) for check_game.py.
 // usage: node test/make-game.mjs <outdir>
-import { BLOCKS, available } from '../core.js';
+import { BLOCKS, available, matchBlocks, voxelize } from '../core.js';
 // TARGET=<game version> limits random blocks to ones that exist there (default: newest, all blocks).
 const POOL = BLOCKS.filter(b => !process.env.TARGET || available(b, process.env.TARGET)).map(b => b.i);
 import { exportDatapack, datapackInfo } from '../export-java.js';
 import { exportMcpack, exportMcstructure } from '../export-bedrock.js';
 import { javaName, bedrockName, buildSlug } from '../export-common.js';
-import { writeFileSync, mkdirSync } from 'fs';
+import { writeFileSync, mkdirSync, readFileSync } from 'fs';
 
 const out = process.argv[2];
 let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
@@ -34,7 +34,23 @@ const cases = {
   tall: [model(3, 300, 2, 0.6, any), {}],                            // > 256 on y
   air: [model(20, 10, 60, 0.3, any), { name: 'air', clearAir: true }], // > 48 on z, air written (game test)
   states: [model(50, 6, 4, 0.5, () => quartz.i), { name: 'pillars' }],
+  palette: [row(BLOCKS.map(b => b.i)), { name: 'every block' }],   // one of EVERY palette block: checks each id
 };
+// a 1-high, 1-deep row of the given blocks, x = position in the list
+function row(ids) {
+  const grid = Int16Array.from(ids), counts = new Map();
+  for (const b of grid) counts.set(b, (counts.get(b) || 0) + 1);
+  return { sx: grid.length, sy: 1, sz: 1, grid, total: grid.length, counts };
+}
+// optional real photo: BS_PHOTO=<raw rgba file>:<w>:<h> (e.g. from ffmpeg -f rawvideo -pix_fmt rgba), 'all' palette,
+// flat-ish depth from brightness so the build has some relief
+if (process.env.BS_PHOTO) {
+  const [f, w, h] = process.env.BS_PHOTO.split(':'), W = +w, H = +h, rgba = new Uint8ClampedArray(readFileSync(f));
+  const keep = new Uint8Array(W * H).fill(1), depth = new Float32Array(W * H);
+  for (let p = 0; p < W * H; p++) depth[p] = (rgba[p * 4] + rgba[p * 4 + 1] + rgba[p * 4 + 2]) / 765;
+  const blocks = matchBlocks(rgba, keep, W, H, 'all', 1);
+  cases.photo = [voxelize({ blocks, depth, w: W, h: H, maxDepth: 3, cutoff: 0, solid: false }), { name: 'photo' }];
+}
 
 mkdirSync(out, { recursive: true });
 const summary = {};
@@ -46,11 +62,17 @@ for (const [key, [m, opts]] of Object.entries(cases)) {
     const b = m.grid[(y * m.sz + z) * m.sx + x];
     if (b >= 0) { const B = BLOCKS[b]; vox.push([x, y, z, javaName(B), bedrockName(B), B.states?.java ?? {}, B.states?.bedrock ?? {}]); }
   }
+  // negative control for the game tests (BS_MUTATE=1): the files get a made-up id and two swapped ids,
+  // while the expected voxels above keep the real ones, so the game check must fail on exactly those
+  const mut = process.env.BS_MUTATE && key === 'palette' ? ['acacia_planks', 'andesite', 'calcite'].map(id => BLOCKS.find(b => b.id === id)) : null;
+  const unmut = mut?.map(b => b.bedrock);
+  if (mut) { mut[0].bedrock = 'not_a_block'; [mut[1].bedrock, mut[2].bedrock] = [unmut[2], unmut[1]]; }
   writeFileSync(`${out}/${key}.datapack.zip`, await exportDatapack(m, opts));
   writeFileSync(`${out}/${key}.mcpack`, await exportMcpack(m, opts));
   writeFileSync(`${out}/${key}.mcstructure`, await exportMcstructure(m, opts));
   writeFileSync(`${out}/${key}.json`, JSON.stringify({ size: [m.sx, m.sy, m.sz], slug: buildSlug(m, opts.name), clearAir: !!opts.clearAir, vox }));
   Object.assign(quartz, saved);
+  mut?.forEach((b, k) => { b.bedrock = unmut[k]; });
   summary[key] = [m.sx, m.sy, m.sz, m.total, datapackInfo(m, opts).command];
 }
 console.log(JSON.stringify(summary));
