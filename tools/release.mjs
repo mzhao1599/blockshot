@@ -66,6 +66,8 @@ if (existsSync(dest)) {
 const ISO = '  Cross-Origin-Opener-Policy: same-origin\n  Cross-Origin-Embedder-Policy: credentialless\n'; // threaded WASM (HOSTING.md)
 writeFileSync(join(OUT, '_headers'), `/*\n${ISO}/\n  Cache-Control: no-cache\n/index.html\n  Cache-Control: no-cache\n/r/*\n  Cache-Control: public, max-age=31536000, immutable\n`);
 writeFileSync(join(OUT, '.nojekyll'), '');
+// Link-preview images are fetched by crawlers at a fixed absolute URL (og:image), so they also sit at the root.
+for (const f of ['og.png']) if (existsSync(join(SRC, f))) copyFileSync(join(SRC, f), join(OUT, f));
 writeFileSync(join(OUT, '.index.html.tmp'), page);
 renameSync(join(OUT, '.index.html.tmp'), join(OUT, 'index.html')); // the switch to the new release, last
 const kept = readdirSync(join(OUT, 'r')).filter(d => !d.startsWith('.'));
