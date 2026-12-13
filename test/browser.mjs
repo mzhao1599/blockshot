@@ -47,6 +47,7 @@ const INTERCEPT = `(() => { // downloads never complete; the last saved blob is 
   const make = URL.createObjectURL.bind(URL);
   URL.createObjectURL = o => { const u = make(o); if (o instanceof Blob) keep.push({ u, blob: o }); return u; };
   HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__lastDownload = this.download; return; } return HTMLElement.prototype.click.call(this); };
+  window.__lt = []; try { new PerformanceObserver(l => window.__lt.push(...l.getEntries().map(e => [Math.round(e.startTime), Math.round(e.duration)]))).observe({ type: 'longtask', buffered: true }); } catch {}
   window.print = () => { window.__printed = (window.__printed || 0) + 1; };
 })()`;
 
@@ -66,9 +67,16 @@ const ev = async (c, expr) => {
 };
 const until = async (c, expr, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await ev(c, expr)) return true; await sleep(100); } throw new Error('timeout: ' + expr); };
 const shot = async (c, file, full = false) => {
-  // full page: from the top with an explicit clip (a scrolled page captured beyond the viewport repeats the viewport)
-  const clip = full ? await ev(c, `scrollTo(0, 0), new Promise(r => requestAnimationFrame(() => r({ x: 0, y: 0, width: innerWidth, height: document.documentElement.scrollHeight, scale: 1 })))`) : undefined;
-  const r = await c.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: full, ...(clip && { clip }) });
+  // full page: grow the emulated window to the page height for the capture (captureBeyondViewport repeats the
+  // viewport at the bottom under mobile emulation); vh-sized boxes such as the 3D view hit their caps meanwhile
+  let m = null;
+  if (full) {
+    m = await ev(c, `scrollTo(0, 0), ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio, full: document.documentElement.scrollHeight })`);
+    await c.send('Emulation.setDeviceMetricsOverride', { width: m.w, height: m.full, deviceScaleFactor: m.dpr, mobile: m.dpr > 1 });
+    await sleep(600);
+  }
+  const r = await c.send('Page.captureScreenshot', { format: 'png' });
+  if (m) await c.send('Emulation.setDeviceMetricsOverride', { width: m.w, height: m.h, deviceScaleFactor: m.dpr, mobile: m.dpr > 1 });
   writeFileSync(file, Buffer.from(r.data, 'base64')); console.log('saved', file);
 };
 const SIZES = { phone: { w: 375, h: 812, mobile: true }, desktop: { w: 1280, h: 800, mobile: false } };
@@ -85,7 +93,7 @@ async function timing(url, runs = 5, warm = false) { // warm: one priming load, 
         await page(c, url, size);
         await until(c, `performance.getEntriesByName('blockshot:first-frame').length > 0`);
         out[name].push(await ev(c, `(() => { const g = n => Math.round(performance.getEntriesByName(n)[0]?.startTime ?? -1);
-          return { port: location.port, fcp: g('first-contentful-paint'), firstBuild: g('blockshot:first-build'), firstFrame: g('blockshot:first-frame'), inner: innerWidth, build: performance.getEntriesByName('blockshot:build')[0]?.detail, buildStart: Math.round(performance.getEntriesByName('blockshot:build')[0]?.startTime ?? -1) }; })()`));
+          return { port: location.port, fcp: g('first-contentful-paint'), firstBuild: g('blockshot:first-build'), firstFrame: g('blockshot:first-frame'), inner: innerWidth, build: performance.getEntriesByName('blockshot:build')[0]?.detail, buildStart: Math.round(performance.getEntriesByName('blockshot:build')[0]?.startTime ?? -1), ...(${!!process.env.RES} && { res: performance.getEntriesByType('resource').filter(e => e.startTime < g('first-contentful-paint')).map(e => [e.name.split('/').pop().slice(0, 40), Math.round(e.startTime), Math.round(e.responseEnd), e.renderBlockingStatus]), dcl: Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd), lt: window.__lt }) }; })()`));
       } finally { await c.close(); }
     }
     const med = k => { const v = out[name].map(r => r[k]).sort((a, b) => a - b); return v[v.length >> 1]; };

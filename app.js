@@ -17,6 +17,7 @@ const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
 const status = t => { $('status').textContent = stopped ? STOPPED : t; }; // a dead builder outranks every other message
 const prog = f => { $('prog').style.width = (f * 100).toFixed(1) + '%'; };
+await new Promise(r => requestAnimationFrame(() => setTimeout(r))); // w5c: let the page paint before the 3D view and the example start
 const view = createView($('view'));
 
 // ---------- shopping list + layer guide ----------
