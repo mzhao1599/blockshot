@@ -268,7 +268,13 @@ export async function exportMuseumMcpack(items) {
       ...areas.map(a => `tickingarea add ${a}`),
       `summon armor_stand ~ ~ ~ ~ ~ minecraft:entity_spawned ${name}`,
       ...areas.map(a => `schedule on_area_loaded add tickingarea ${a.split(' ').pop()} ${call('_ready')}`),
+      // no player (server console): a schedule made there never fired on BDS, so place at once without the check;
+      // /structure load finishes in chunks that load later (proved in the far-from-spawn game test)
+      `execute unless entity @s run function ${call('_now')}`,
       'tag @s add blockshot_placed', ''].join('\n') });
+    files.push({ name: `functions/blockshot/${slug}/${fc}_now.mcfunction`, data: [
+      ...lines, ...areas.map(a => `tickingarea remove ${a.split(' ').pop()}`), `scoreboard players add ${slug}_placed ${OBJ} 1`,
+      `kill @e[type=armor_stand,name=${name}]`, ''].join('\n') });
     files.push({ name: `functions/blockshot/${slug}/${fc}_ready.mcfunction`, data: [
       `scoreboard players add ${score} ${OBJ} 1`,
       `execute if score ${score} ${OBJ} matches ${nb}.. as @e[type=armor_stand,name=${name}] at @s run function ${call('_place')}`, ''].join('\n') });
