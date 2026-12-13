@@ -57,7 +57,7 @@ function pixels(W, H) {
 const worker = new Worker(new URL('./pipeline.worker.js', import.meta.url), { type: 'module' });
 let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0;
 function rebuild() {
-  if (!S.img) return;
+  if (!S.img || live.on) return; // live mirror owns the view while on (live.js)
   if (inFlight) { dirty = true; return; }
   dirty = false;
   const iw = S.img.naturalWidth || S.img.width, ih = S.img.naturalHeight || S.img.height;
@@ -73,7 +73,7 @@ worker.onmessage = ({ data: r }) => {
   if (r.id !== inFlight) return;
   inFlight = 0;
   if (r.error) console.error(r.error);
-  else if (r.id >= validFrom) {
+  else if (r.id >= validFrom && !live.on) { // a reply in flight when live started is dropped
     const t0 = performance.now();
     const wasTop = !S.m || S.layer >= S.m.sy;
     S.m = r.model;
@@ -203,6 +203,11 @@ function starter() {
   g.fillStyle = '#2f7d2a'; g.beginPath(); g.arc(78, 185, 40, 0, 7); g.fill();
   return c.toDataURL('image/png');
 }
+// ---------- live webcam mirror (live.js owns it; this is its only hook) ----------
+const live = { on: false }; // while on, photo builds wait; Stop calls rebuild()
+import('./live.js').then(L => L.mountLive({ slot: $('slot-input'), view, useImage, rebuild, status, live }))
+  .then(api => { window.blockshotLive = api; }); // test handle
+
 labels();
 
 // ---------- W6: gallery boot + depth-model load policy ----------
