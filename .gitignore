@@ -3,3 +3,4 @@ test-out/
 node_modules/
 __pycache__/
 dist/
+wide/
