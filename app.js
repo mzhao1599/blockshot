@@ -177,7 +177,7 @@ async function save(kind) {
   const bytes = kind === 'l' ? await litematic(S.m) : await schem(S.m);
   saveBytes(bytes, `blockshot-${S.m.sx}x${S.m.sy}x${S.m.sz}.${kind === 'l' ? 'litematic' : 'schem'}`);
 }
-function saveBytes(bytes, name) {
+function saveBytes(bytes, name) { // w10-modes: shared by save() and the map-art download
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
   a.download = name;
