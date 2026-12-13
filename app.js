@@ -180,7 +180,7 @@ mountGuide({
   slot: $('slot-export'), BLOCKS, getModel: () => S.m, getPhoto: () => S.img,
   getRender: async () => { // one frame from the front-right with every layer shown
     let url = null;
-    await view.capture({ width: 900, height: 675, fps: 1, seconds: 1, path: 'reveal', onFrame: c => { url = c.toDataURL('image/jpeg', 0.88); } });
+    await view.capture({ width: 900, height: 675, fps: 1, seconds: 1, path: () => ({ angle: 0.45, layer: 1 }), onFrame: c => { url = c.toDataURL('image/jpeg', 0.88); } });
     return url;
   },
 });
