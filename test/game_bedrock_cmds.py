@@ -95,7 +95,7 @@ for ci, case in enumerate(cases):
             place.append(f'execute as @e[type=armor_stand,name=bs_{spot}] run tp @s {X} {Y} {Z} {yaw} 0')
             place.append(f'execute as @e[type=armor_stand,name=bs_{spot}] at @s run function blockshot/{slug}')
             place.append(f'kill @e[type=armor_stand,name=bs_{spot}]')
-        if museum: place.append('#WAIT 20')
+        if museum: place += ['#WAIT 20', f'say BSMUSEUM after {spot}', f'scoreboard players list {slug}_failed']  # per-spot diagnosis
         lines = []
         for (x, y, z), name in want.items():
             lines.append(f'execute if block {x} {y} {z} {name} run scoreboard players add "ok:{case}:{spot}" bs 1')
