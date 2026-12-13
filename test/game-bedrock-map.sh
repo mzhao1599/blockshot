@@ -9,6 +9,7 @@
 # Prints MAP MATCH (every pixel as predicted) or MAP DIFFER, and exits 0/1.
 # Starting the server accepts Mojang's EULA: needs ACCEPT_EULA=1. BS_MUTATE=1: the staircase map is loaded 1 block
 # off the grid (must show up as differing pixels).
+# The bot connects to UDP PORT+2 (a relay in the container, test/udp_relay.pl), so PORT..PORT+2 must be free.
 # usage: ACCEPT_EULA=1 BOT_MODULES=<dir with node_modules/bedrock-protocol> [PORT=19147] [DATA=test-out/bds-data] test/game-bedrock-map.sh [workdir]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,9 +39,9 @@ VER=EXISTING; ls "$DATA"/bedrock_server-* >/dev/null 2>&1 || VER=LATEST
 docker run -d --name "$C" --platform linux/amd64 -e EULA=TRUE -e VERSION=$VER -e SERVER_PORT="$PORT" -e SERVER_PORT_V6=$((PORT + 1)) \
   -e LEVEL_NAME=bs -e LEVEL_TYPE=FLAT -e ALLOW_CHEATS=true -e GAMEMODE=creative -e ONLINE_MODE=false -e ALLOW_LIST=false \
   -e DIFFICULTY=peaceful -e CONTENT_LOG_CONSOLE_OUTPUT_ENABLED=true -e TICK_DISTANCE=4 -e VIEW_DISTANCE=12 \
-  -p "$PORT:$PORT/udp" -v "$PWD/$DATA:/data" "$IMAGE" >/dev/null
+  -p "$((PORT + 2)):$((PORT + 2))/udp" -v "$PWD/$DATA:/data" "$IMAGE" >/dev/null
 BOT=
-cleanup() { rc=$?; [ -n "$BOT" ] && kill "$BOT" 2>/dev/null; docker logs "$C" > "$W/log.txt" 2>&1 || true; [ $rc = 0 ] || echo "MAP DIFFER (exit $rc)"
+cleanup() { rc=$?; set +e; [ -n "$BOT" ] && kill "$BOT" 2>/dev/null; docker logs "$C" > "$W/log.txt" 2>&1 || true; [ $rc = 0 ] || echo "MAP DIFFER (exit $rc)"
   docker stop "$C" >/dev/null 2>&1 || true; docker rm "$C" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 log() { docker logs "$C" 2>&1; }
@@ -54,6 +55,8 @@ send() { docker exec -i "$C" sh -c 'for p in /proc/[0-9]*; do case "$(tr "\0" " 
 
 wait_for server 'Server started' 900
 echo "server: $(log | grep -o 'Version: [0-9.]*' | head -1)"
+# the bot reaches the server through a relay in the container (see test/udp_relay.pl)
+cp test/udp_relay.pl "$DATA/udp_relay.pl"; docker exec -d "$C" perl /data/udp_relay.pl $((PORT + 2)) "$PORT"
 { echo 'gamerule randomtickspeed 0'; echo 'gamerule domobspawning false'; echo 'gamerule maxcommandchainlength 1000000'
   python3 -c 'import json,sys
 for k, s in enumerate(json.load(open(sys.argv[1]))["squares"]):
@@ -62,7 +65,7 @@ sleep 25
 { echo 'function bscheck/calib'; cat "$W/gen/place.txt"; } | send
 sleep 30
 
-NODE_PATH="$BOT_MODULES/node_modules" node test/bedrock_mapbot.mjs "$PORT" bsbot "$W/maps" > "$W/bot.log" 2>&1 &
+NODE_PATH="$BOT_MODULES/node_modules" node test/bedrock_mapbot.mjs $((PORT + 2)) bsbot "$W/maps" > "$W/bot.log" 2>&1 &
 BOT=$!
 wait_for "$W/bot.log" 'BOT spawned' 120
 sleep 5
