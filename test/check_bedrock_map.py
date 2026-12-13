@@ -1,44 +1,31 @@
-# Compares the maps a Bedrock server drew (test/game-bedrock-map.sh, bot output maps/map_<id>.json) with the
-# predicted colors (expect.json from test/make-bedrock-map.mjs). Matches each map to its square by the map's
-# origin (its center), prints per-square pixel differences and, for the calibration square, each palette block's
-# real Bedrock color per shade beside the Java prediction. MAP MATCH / MAP DIFFER, exit 0/1.
+# Compares each palette block's Bedrock map color (as the game reported it, test/game-bedrock-map.sh) with Java's
+# base map color for the same block (expect.json from test/make-bedrock-map.mjs). Writes bedrock-map-colors.tsv.
+# A block counts as the same only if the game placed the expected block and its 8-bit RGB equals Java's exactly.
+# Prints MAP COLORS SAME / MAP COLORS DIFFER, exit 0/1.
 # usage: python check_bedrock_map.py <workdir>
-import glob, json, sys
-from collections import Counter
+import json, re, sys
 W = sys.argv[1]
 exp = json.load(open(f'{W}/gen/expect.json'))
-maps = [json.load(open(f)) for f in glob.glob(f'{W}/maps/map_*.json')]
-hexc = lambda v: f'{v:06x}' if v >= 0 else 'none'
-allok, table = True, []
-for s in exp['squares']:
-    cx, cz = s['x0'] + 64, s['z0'] + 64
-    got = [m for m in maps if m['origin']['x'] == cx and m['origin']['z'] == cz]
-    if not got:
-        allok = False
-        print(f"{s['name']:8s} NO MAP centred at {cx},{cz} (maps seen: {[(m['origin']['x'], m['origin']['z'], m.get('scale')) for m in maps]})")
-        continue
-    m = max(got, key=lambda m: sum(v >= 0 for v in m['rgb']))
-    rgb, want = m['rgb'], s['expect']
-    diff = [k for k in range(128 * 128) if rgb[k] != want[k]]
-    pairs = Counter((hexc(want[k]), hexc(rgb[k])) for k in diff)
-    print(f"{s['name']:8s} map {m['id']} scale {m.get('scale')}: {128 * 128 - len(diff)}/{128 * 128} pixels as predicted"
-          + (f"; top differences (want -> got): {pairs.most_common(6)}" if diff else '')
-          + (f"  [mapart.js bytes agree with the built world: {s['mapart_agrees']}]" if 'mapart_agrees' in s else ''))
-    allok &= not diff and s.get('mapart_agrees', True)
-    if s['name'] == 'calib':
-        for jid, bid, color, x, z in exp['calib']:
-            row = []
-            for dz, shade in ((1, 'high'), (2, 'normal'), (3, 'low')):
-                k = (z + dz - s['z0']) * 128 + x - s['x0']
-                row.append((shade, hexc(want[k]), hexc(rgb[k])))
-            table.append((jid, bid, color, row))
-if table:
-    bad = [t for t in table if any(w != g for _, w, g in t[3])]
-    print(f'calibration: {len(table) - len(bad)} of {len(table)} palette blocks draw exactly the Java color in all 3 shades')
-    with open(f'{W}/bedrock-map-colors.tsv', 'w') as f:
-        f.write('java_id\tbedrock_id\tjava_map_color\tshade\tjava_rgb\tbedrock_rgb\n')
-        for jid, bid, color, row in table:
-            for shade, w, g in row: f.write(f'{jid}\t{bid}\t{color}\t{shade}\t{w}\t{g}\n')
-    for jid, bid, color, row in bad[:40]: print('  ', jid, bid, color, ' '.join(f'{s}:{w}->{g}' for s, w, g in row))
-print('MAP MATCH' if allok else 'MAP DIFFER')
-sys.exit(0 if allok else 1)
+log = open(f'{W}/log.txt').read()
+got = {(int(m[1]), int(m[2]), int(m[3])): (m[4], m[5], m[6], m[7]) for m in
+       re.finditer(r'BSMAPCOLOR (-?\d+) (-?\d+) (-?\d+) (\S+) (\S+) (\S+) (\S+)', log)}
+rgb = lambda s: None if s == 'none' else tuple(round(float(v) * 255) for v in s.split(',')[:3])
+hexc = lambda t: 'none' if t is None else '%02x%02x%02x' % t
+same, diff, missing = [], [], []
+with open(f'{W}/bedrock-map-colors.tsv', 'w') as f:
+    f.write('java_id\tbedrock_block\tjava_map_color_id\tjava_rgb\tbedrock_rgb\tbedrock_tinted_rgb\ttint_method\n')
+    for x, y, z, jid, bstate, cid, base in exp:
+        g = got.get((x, y, z))
+        if not g: missing.append(jid); continue
+        typ, col, tint, method = g
+        want = ((base >> 16) & 255, (base >> 8) & 255, base & 255)
+        b, t = rgb(col), rgb(tint)
+        f.write(f'{jid}\t{typ}\t{cid}\t{hexc(want)}\t{hexc(b)}\t{hexc(t)}\t{method}\n')
+        placed = typ == bstate.split(' ')[0]
+        (same if placed and b == want else diff).append((jid, typ, cid, hexc(want), hexc(b), hexc(t), method, placed))
+print(f'palette blocks: {len(exp)}; reported by the game: {len(got)}; missing: {len(missing)} {missing[:5]}')
+print(f'same map color as Java: {len(same)}; different: {len(diff)}')
+for d in diff[:60]: print('  %-28s %-30s java color %2d %s  bedrock %s  tinted %s  %s%s' % (d[0], d[1], d[2], d[3], d[4], d[5], d[6], '' if d[7] else '  WRONG BLOCK'))
+ok = not diff and not missing and len(got) == len(exp)
+print('MAP COLORS SAME' if ok else 'MAP COLORS DIFFER')
+sys.exit(0 if ok else 1)
