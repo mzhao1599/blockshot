@@ -69,9 +69,9 @@ def java(d, exp, hx, cells, titles):
         for fc in FACE:
             ok(f'function blockshot:{slug}/{fc}' in main, f'main calls {fc}')
             world = {}
-            for line in z.read(f'data/blockshot/{fn}/{slug}/{fc}.mcfunction').decode().splitlines():
-                mt = re.fullmatch(r'place template (\S+) ~(-?\d+) ~(-?\d+) ~(-?\d+) (\S+)', line)
-                if not mt: ok(line in ('', 'tag @s add blockshot_placed'), f'odd line {line}'); continue
+            for line in z.read(f'data/blockshot/{fn}/{slug}/{fc}_place.mcfunction').decode().splitlines():
+                mt = re.fullmatch(r'execute store success score #ok bs_museum run place template (\S+) ~(-?\d+) ~(-?\d+) ~(-?\d+) (\S+)', line)
+                if not mt: continue
                 path = f'data/{mt[1].split(":")[0]}/{st}/{mt[1].split(":")[1]}.nbt'
                 if not ok(path in names, f'missing {path}'): continue
                 t = nbtlib.File.parse(io.BytesIO(gzip.decompress(z.read(path))))
@@ -104,9 +104,9 @@ def bedrock(d, exp, hx, cells, titles):
     for fc in FACE:
         ok(f'function blockshot/{slug}/{fc}' in main, f'bedrock main calls {fc}')
         world = {}
-        for line in z.read(f'functions/blockshot/{slug}/{fc}.mcfunction').decode().splitlines():
+        for line in z.read(f'functions/blockshot/{slug}/{fc}_place.mcfunction').decode().splitlines():
             mt = re.fullmatch(r'structure load "blockshot:(\S+)" ~(-?\d+) ~(-?\d+) ~(-?\d+)', line)
-            if not mt: ok(line in ('', 'tag @s add blockshot_placed'), f'odd line {line}'); continue
+            if not mt: continue
             t = nbtlib.File.parse(io.BytesIO(z.read(f'structures/blockshot/{mt[1]}.mcstructure')), byteorder='little')
             sx, sy, sz = (int(v) for v in t['size']); ok(sx <= 64 and sy <= 256 and sz <= 64, f'tile {sx},{sy},{sz}')
             s = t['structure']; l0 = [int(v) for v in s['block_indices'][0]]

@@ -9,11 +9,17 @@ GAP, Y = 2, -60  # superflat: grass top at -61, feet at -60
 FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0, 1), -90), 'w': ((-1, 0), (0, -1), 90)}
 d, cases = sys.argv[1], sys.argv[2:]
 out, expect = ['scoreboard objectives add bs dummy', 'scoreboard players set ok bs 0', 'scoreboard players set bad bs 0'], 0
-load, place, check, signs = [], [], [], []
+load, place, check, signs, late, scores = [], [], [], [], [], []
 for ci, case in enumerate(cases):
     exp = json.load(open(f'{d}/{case}.json')); sx, sy, sz = exp['size']; slug = exp['slug']
+    # w11-museum: the museum loads its own area, so only the placing spot's chunk is loaded (far from spawn) until it is done
+    museum = 'signs' in exp
+    if museum:
+        out += ['scoreboard objectives add bs_museum dummy', f'scoreboard players set {slug}_placed bs_museum 0', f'scoreboard players set {slug}_failed bs_museum 0']
+        scores += [f'scoreboard players get {slug}_placed bs_museum', f'scoreboard players get {slug}_failed bs_museum']
+        print(f'MUSEUM {slug} 5', file=sys.stderr)
     for si, spot in enumerate(['console', 'n', 's', 'e', 'w']):
-        X, Z = si * 200, ci * 400
+        X, Z = si * 200, ci * 400 + (5000 if museum else 0)
         fc = 'n' if spot == 'console' else spot
         (fx, fz), (rx, rz), yaw = FACE[fc]
         want = {}
@@ -27,7 +33,8 @@ for ci, case in enumerate(cases):
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = jn + (f'[{props}]' if props else '')
         xs = [p[0] for p in want]; zs = [p[2] for p in want]
         x0, x1, z0, z1 = min(xs) - 16, max(xs) + 16, min(zs) - 16, max(zs) + 16
-        load.append(f'forceload add {x0} {z0} {x1} {z1}')
+        if museum: load.append(f'forceload add {X} {Z}'); late.append(f'forceload add {x0} {z0} {x1} {z1}')
+        else: load.append(f'forceload add {x0} {z0} {x1} {z1}')
         if exp['clearAir']:  # box full of stone first, so written air must clear it
             corners = [(X + fx * (GAP + a) + rx * (b - sx // 2), Z + fz * (GAP + a) + rz * (b - sx // 2)) for a in (0, sz - 1) for b in (0, sx - 1)]
             bx0, bx1 = min(c[0] for c in corners), max(c[0] for c in corners); bz0, bz1 = min(c[1] for c in corners), max(c[1] for c in corners)
@@ -51,5 +58,5 @@ for ci, case in enumerate(cases):
             signs.append(f'data get block {p[0]} {p[1]} {p[2]} front_text')
             print(f'SIGN {p[0]} {p[1]} {p[2]} ' + json.dumps(lines), file=sys.stderr)
 # forceloaded chunks load over the next ticks: the shell pauses at each #WAIT
-print('\n'.join(out + load)); print('#WAIT'); print('\n'.join(place)); print('#WAIT'); print('\n'.join(check + signs + ['scoreboard players get ok bs', 'say BSDONE']))
+print('\n'.join(out + load)); print('#WAIT'); print('\n'.join(place)); print('#WAIT'); print('\n'.join(late)); print('#WAIT'); print('\n'.join(check + signs + scores + ['scoreboard players get ok bs', 'say BSDONE']))
 print(f'EXPECT {expect}', file=sys.stderr)

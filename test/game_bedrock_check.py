@@ -41,5 +41,12 @@ if want:
            if got.get((x, y, z), ('', 'null'))[0] != 'minecraft:standing_sign' or json.loads(got[(x, y, z)][1] or 'null') != '\n'.join(json.loads(lines))]
     print(f'signs read back in game: {len(want) - len(bad)} of {len(want)}' + (f'  e.g. {bad[:3]}' if bad else ''))
     allpass &= not bad
+# w11-museum: the museum's own report: every placement finished (placed = runs) and none failed
+for l in open(f'{W}/expect.txt'):
+    if not l.startswith('MUSEUM'): continue
+    _, slug, n = l.split()
+    sc = {k: int(v) for k, v in re.findall(rf'for {slug}_(placed|failed):\n- bs_museum: (-?\d+)', log)}
+    print(f'museum {slug}: {sc} (want placed {n}, failed 0)')
+    allpass &= sc.get('placed') == int(n) and sc.get('failed') == 0
 print('GAME PASS' if allpass else 'GAME FAIL')
 sys.exit(0 if allpass else 1)
