@@ -21,6 +21,8 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `cutout.js` | subject cutout model (SlimSAM, Apache-2.0), auto prompt + tap to pick, masked crop | API below |
 | `modes.js` | build modes besides Statue/Relief: mural, ground mosaic, map art (pure) | API below |
 | `mapart.js` | map art: map-color quantize, staircase heights, exact map preview bytes, grid-aligned Java datapack (pure) | API below |
+| `gamever.js` | "My Minecraft" targets (Java 1.20 / 1.21 / 26.3+ / Bedrock): which blocks and half blocks a build may use, default + localStorage, data pack formats (pure) | API below |
+| `depth.worker.js` | the depth model itself (transformers.js), off the main thread; only depth.js talks to it | |
 | `mapcolors.js` | GENERATED map color of every palette block + map shades, from the game's code (`tools/mapcolors/build.sh`) | |
 
 ## Versioned module URLs (no build step)
@@ -29,7 +31,8 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 - **Bump `VERSION` on every deploy** (any string that changes, e.g. the date plus a counter: `2026-12-13.2`).
 - **A new module file goes into `MODULES`**, or it loads unversioned. `node test/versions.mjs` fails on any module reachable from app.js that is missing (run it before merging).
 - Workers have no import map: `app.js`/`live.js` create the worker as `pipeline.worker.js` + their own `?v`, and the worker imports `core.js`/`mesh.js` with the same `?v` (dynamic imports, handler set first). Modules those import in turn (today `palette.js` via `core.js`) are fetched unversioned inside the worker; the versions test lists them. Host the site with `Cache-Control: no-cache` (revalidate) on `.js` and `index.html` so those stay fresh too.
-- A tab opened before a deploy can still lazily fetch a newer file; the safety net then says "Blockshot was just updated… Reload the page."
+- A tab opened before a deploy can still lazily fetch a newer file in dev; the safety net then says "Blockshot was just updated… Reload the page."
+- **Releases (w5b-infra): `node tools/release.mjs` builds `dist/`**: `dist/index.html` (its `const RELEASE = false;` set to true) plus every file under `dist/r/<VERSION>/`. Every relative import, the workers' nested ones too, then stays inside one release by path, with no `?v`; old `r/<V>/` folders stay, so an open tab keeps working after a deploy. Headers, hosts and the measured cross-origin isolation numbers: `tools/HOSTING.md`. Keep the one `const RELEASE = false;` line in index.html.
 
 The same inline script is the page-wide safety net: any uncaught error or rejection writes a plain message to `#status` (never stuck on "Loading…"). An error with `userMessage` (e.g. no WebGL, thrown by `createView`) shows that text.
 
@@ -61,14 +64,16 @@ Request (main -> worker):
           subject: 0 | maskVersion,   // non-zero: rgba is the cut-out subject (mask in rgba alpha), depth is cropped to it
           statue: bool,                // with subject: two-sided free-standing build; maxDepth/20 = thickness scale
           mode?: 'mural' | 'ground' | 'map', stair?: bool,  // w10 build modes; map: rgba is the whole photo at 128*n x 128*m, depth null
-          smooth?: bool } }            // slabs and stairs on edges (shapes.js); undefined = off; ignored for mural/ground/map
+          smooth?: bool,               // slabs and stairs on edges (shapes.js); undefined = off; ignored for mural/ground/map
+          target?: string,             // w5b-infra: gamever.js target id; the palette is narrowed to it (core paletteFor) and shapes use it
+          levels?: bool } }            // w5b-infra: brighten a very dark photo first (core autoLevels); app.js on, live off
 ```
 Response (worker -> main): `{ id, model, mesh, ms: { model, mesh }, map, pal }` or `{ id, error }`. `map` (map mode only): the bytes the in-game map will hold, `color*4 + shade`, index `x + z*w`.
 `model.grid`, `model.shape` and the `mesh` arrays are transferred. `mesh` is the output of `meshModel` (below).
 
 Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job runs only mark it dirty; when the reply lands the newest settings are sent. Replies for an older photo are dropped (`validFrom`).
 
-Worker steps: mask (alpha >= 80 for a subject, else 128; specks dropped, pin holes filled) -> depth normalized inside the mask + 3x3 median + joint bilateral -> matchBlocks (exact, 32^3 Oklab candidate grid per palette) -> `voxelizeStatue` (subject + statue) or `voxelize` (relief) -> `removeIslands` (face+edge connected; keeps the biggest part and parts >= 12 blocks and 5% of it) -> `shapeModel` when `smooth`.
+Worker steps: (w5b-infra) `autoLevels` when `opts.levels`: one gain for all channels when the median luminance inside the mask is under 25% and the 99th percentile under 45% (other photos are left byte for byte) -> mask (alpha >= 80 for a subject, else 128; specks dropped, pin holes filled) -> depth normalized inside the mask + 3x3 median + joint bilateral -> matchBlocks (exact, 32^3 Oklab candidate grid per palette) -> `voxelizeStatue` (subject + statue) or `voxelize` (relief) -> `removeIslands` (face+edge connected; keeps the biggest part and parts >= 12 blocks and 5% of it) -> `shapeModel` when `smooth`.
 In statue mode `sz` is back + front thickness: z < center plane is the back half (darker matched colors), front faces still +Z.
 
 ## Mesh (`mesh.js`)
@@ -82,7 +87,7 @@ In statue mode `sz` is back + front thickness: z < center plane is the back half
 
 - `shapeModel(m, { palette, version, tol })` -> m, in place: sets `m.shape`, may recolor edge cells to a block with half blocks within `tol` (Oklab, hue counted double; default `TOL` 0.05) from the same palette, rebuilds `counts`. Rules: top/bottom surface cells with a one-block step get stairs (tall side toward the solid side), one-wide ridges get slabs; the ground below the model counts as solid; cells next to a hollow inside are never shaped.
 - `materials(m)` -> Map item id -> `{ n, rgb }`; `itemId(b, s)`, `stateLabel(b, s)` for lists and guides.
-- `HALF[blockIndex]` -> `{ slab, stairs, bslab, bstairs, since }` or null. Concrete, wool and terracotta have none (Java 26.x wool/concrete slabs are not in Bedrock, so left out).
+- `HALF[blockIndex]` -> `{ slab, stairs, bslab, bstairs, since, javaOnly }` or null. Terracotta has none. Concrete and wool have Java 26.3 slabs/stairs (`javaOnly`, `bslab` null): used only for Java 26 targets; `bedrockState` exports them as the full block.
 - Exporters: `javaState(b, s)` / `bedrockState(b, s, quarter)` in export-common.js; `usedBlocks(m).states` lists [block, shape] pairs and `at(b, s)` their palette slot.
 
 ## view3d.js
@@ -99,16 +104,18 @@ In statue mode `sz` is back + front thickness: z < center plane is the back half
 
 ## depth.js
 
-- `ensure(progress?)` – load the model once (WebGPU fp16, else WASM q8). `progress(loadedBytes, totalBytes)`.
-- `preloadWhenIdle(progress?)` – start `ensure` when the visitor is idle (for a lazy policy; boot still loads at once today).
-- `estimate(url)` -> `{ data, w, h }`. If inference fails on WebGPU, rebuilds on WASM q8 and retries once.
-- `retain()` -> `letGo()`: keeps the model loaded while a caller runs it directly (live mirror); `release()` (the 90 s idle free, or app.js on phones before the cutout model loads) does nothing until every holder lets go.
+The model runs in `depth.worker.js` (w5b-infra: creating it blocked the page for ~0.4 s on the main thread). `ensure()` resolves to the device name ('webgpu' | 'wasm'), not a pipeline: callers use the functions below.
+- `ensure(progress?)` – load the model once (WebGPU fp16, else WASM q8). `progress(loadedBytes, totalBytes)`. Records `performance.measure('blockshot:depth-load', { detail: device })`.
+- `preloadWhenIdle(progress?)` – start `ensure` when the visitor is idle (desktop, after the first build is drawn).
+- `estimate(url | canvas)` -> `{ data, w, h }`. If inference fails on WebGPU, the worker rebuilds on WASM q8 and retries once.
+- `estimateFast(canvas, width)` -> `{ data, w, h, mode }`: straight through the model at `width` rounded to a multiple of 14 (no resize to 518; ~15–20 ms on WebGPU at 252). `mode` 'direct', or 'estimate' after a failed direct call (then always estimate()).
+- `retain()` -> `letGo()`: keeps the model loaded while a caller runs it directly (live mirror); `release()` (the 90 s idle free, or app.js on phones before the cutout model loads) ends the worker (frees all its memory); it does nothing until every holder lets go.
 
 ## live.js
 
 `mountLive({ slot, view, useImage, rebuild, status, live })` adds the "Live mirror" button to `slot` and returns `{ start, stop, freeze, stats, tune, gpu, running }` (test handle `window.blockshotLive`). Mounted by the one marked block at the end of `app.js`; while `live.on` is true, `app.js` does not apply its own builds to the view, and Stop calls `rebuild()`. While on, it locks `#slot-export` buttons and `#shareGo` (lock.js reason `live`); a photo, paste, drop, sample or gallery pick stops live first.
 - Per video frame (`requestVideoFrameCallback`, else rAF): mirrored frame -> depth at 252 wide (steps down to 182/126 if slow) -> EMA -> its own `pipeline.worker.js` instance at 64 blocks wide. A busy stage skips frames; nothing queues.
-- Depth calls `(await ensure()).model({ pixel_values })` directly (the pipeline object `ensure()` resolves to). If that shape is missing or throws, it falls back to `estimate(canvas)`.
+- Depth: `depth.js` `estimateFast(canvas, width)` (`stats.mode` = its `mode`).
 - Freeze: 3-2-1 countdown, full-resolution mirrored frame -> `useImage(blobURL)` (the normal photo flow). Stop/Freeze stop every camera track and terminate the worker.
 - `?livetest` replaces the camera with a moving canvas stream (`?livetest=<image url>` animates that image).
 ## cutout.js
@@ -136,3 +143,11 @@ Each applied build records `performance.measure('blockshot:build', { detail: { m
 - `export-redstone.js`: `exportMachineDatapack`, `exportMachineMcpack` (Bedrock note pitch in a `Music` block entity, states turned per facing), `machineLitematic`, `machineSchem`, `machineInfo` (steps). Same dispatcher/placement as photo builds.
 - `song-ui.js`: `mountSong({ slot })` renders the "Song -> note blocks" section into `#slot-song` (its own view3d instance); audio is transcribed with Spotify Basic Pitch (Apache-2.0 code + weights) loaded from jsDelivr only when an audio file is dropped. Test handle `window.blockshotSong`.
 - Tests: `node test/redstone.mjs` (parser, quantize, layout, an independent redstone simulation `test/redstone-sim.mjs`, planted faults); real game: `test/game-redstone-java.sh`, `test/game-redstone-bedrock.sh` (place 5 ways, check every block/state, press the real button twice, compare the notes played per tick with the .mid).
+
+## gamever.js (w5b-infra: "My Minecraft")
+
+- `TARGETS` `{ 'java-26', 'java-1.21', 'java-1.20', bedrock }` -> `{ label, java, bedrock? }`; `java` is the OLDEST version in the bucket (1.21.x = 1.21, so pale oak and resin from 1.21.4 are 26-only). Bedrock gets every palette block (all named by BDS 1.26.70) but no Java-only half blocks. `DEFAULT_TARGET` 'java-26'; `savedTarget()` / `saveTarget(t)` (localStorage `blockshot:mc`).
+- `blockOk(t, b)`, `halfOk(t, HALF[b])`, `target(t)` (also takes a plain Java version string, as the Node tests pass), `packFormat(javaVersion)`.
+- core.js `paletteFor(preset, t)` registers `'<preset>@<t>'` in `PALETTES` (so every palette-keyed cache keys by target). Plain preset keys still mean Java 1.20.1.
+- Exports read the model, never the picker: export-common `modelNeeds(m)` -> `{ java, javaOnly, pack }` from the cells (blocks and half blocks). Java datapacks (photo, museum, map art) declare `pack_format`/`min_format` = `pack` (15 / 48 / 61 / 121, max 129) through export-java `packMeta`; the steps say "Works on Java <java> and newer". Bedrock steps add `JAVA_ONLY_NOTE` when `javaOnly`. DataVersion stays 3465 (1.20.1) everywhere; the game upgrades it (proven on 1.20.1, 1.21.1 and 26.3 servers).
+- The picker is one marked block in app.js, in front of "Blocks to use"; live.js sends the same `target`.
