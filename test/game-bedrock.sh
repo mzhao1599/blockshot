@@ -72,7 +72,7 @@ echo "server: $(log | grep -o 'Version: [0-9.]*' | head -1)"
 batch=(); nb=0
 while IFS= read -r line; do
   case "$line" in
-    '#WAIT '*) nb=$((nb + 1)); printf '%s\n' "${batch[@]}" "scoreboard players set BSB$nb bs 1" | send; batch=()
+    '#WAIT '*) nb=$((nb + 1)); printf '%s\n' ${batch[@]+"${batch[@]}"} "scoreboard players set BSB$nb bs 1" | send; batch=()
        wait_for "for BSB$nb to 1" 600; sleep "${line#\#WAIT }" ;;
     '#'*) ;;
     *) batch+=("$line") ;;
