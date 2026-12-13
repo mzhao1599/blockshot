@@ -11,6 +11,7 @@ import { BLOCKS, available, PALETTES } from './core.js';
 export const FACING = ['north', 'east', 'south', 'west'];
 export const CORNER = ['straight', 'inner_left', 'inner_right', 'outer_left', 'outer_right'];
 const DIR = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // facing -> (dx, dz)
+const ORDER = [1, 3, 0, 2];
 export const SLAB_BOTTOM = 1, SLAB_TOP = 2;
 export const stairCode = (facing, half, corner = 0) => 3 + (facing * 2 + half) * 5 + corner;
 // { kind: 'full'|'slab'|'stairs', half: 0|1, facing, corner }
@@ -91,14 +92,13 @@ export function stateLabel(b, s = 0) {
 
 // Items to collect: Map id -> { n, rgb } (slabs and stairs counted under their own ids).
 export function materials(m) {
-  const out = new Map(), { grid, shape } = m;
-  for (let i = 0; i < grid.length; i++) {
-    const b = grid[i];
-    if (b < 0) continue;
-    const id = shape && shape[i] ? itemId(b, shape[i]) : BLOCKS[b].id;
-    const e = out.get(id);
-    if (e) e.n++; else out.set(id, { n: 1, rgb: BLOCKS[b].rgb });
-  }
+  const out = new Map(), { grid, shape } = m, K = OCC.length, tally = new Int32Array(BLOCKS.length * K);
+  for (let i = 0; i < grid.length; i++) if (grid[i] >= 0) tally[grid[i] * K + (shape ? shape[i] : 0)]++;
+  tally.forEach((n, k) => {
+    if (!n) return;
+    const b = (k / K) | 0, id = itemId(b, k % K), e = out.get(id);
+    if (e) e.n += n; else out.set(id, { n, rgb: BLOCKS[b].rgb });
+  });
   return out;
 }
 
@@ -189,7 +189,6 @@ export function shapeModel(m, { palette = 'cheap', version = '1.20.1', tol = TOL
   const solid = (x, y, z) => y < 0 || (x < 0 || z < 0 || x >= sx || y >= sy || z >= sz ? false : !out[(y * sz + z) * sx + x]);
   const open = (x, y, z) => !solid(x, y, z);
   const voidAt = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz && grid[(y * sz + z) * sx + x] < 0 && !out[(y * sz + z) * sx + x];
-  const newB = new Int16Array(n).fill(-1);
   for (let y = 0, i = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++, i++) {
     const b = grid[i];
     if (b < 0 || sub[b] < 0) continue;
@@ -198,7 +197,7 @@ export function shapeModel(m, { palette = 'cheap', version = '1.20.1', tol = TOL
     if (voidAt(x + 1, y, z) || voidAt(x - 1, y, z) || voidAt(x, y + 1, z) || voidAt(x, y - 1, z) || voidAt(x, y, z + 1) || voidAt(x, y, z - 1)) continue;
     const v = up ? 1 : -1, half = up ? 0 : 1;
     let best = -1, bs = 0;
-    for (const f of [1, 3, 0, 2]) { // east, west first: the silhouette seen from the front
+    for (const f of ORDER) { // east, west first: the silhouette seen from the front
       const [dx, dz] = DIR[f];
       if (!solid(x + dx, y, z + dz) || !open(x - dx, y, z - dz)) continue;
       const score = (solid(x + dx, y + v, z + dz) ? 2 : 0) + (solid(x - dx, y - v, z - dz) ? 2 : 0) + (dx ? 1 : 0);
@@ -209,25 +208,21 @@ export function shapeModel(m, { palette = 'cheap', version = '1.20.1', tol = TOL
     else if ((open(x + 1, y, z) && open(x - 1, y, z) && solid(x + 1, y - v, z) && solid(x - 1, y - v, z))
       || (open(x, y, z + 1) && open(x, y, z - 1) && solid(x, y - v, z + 1) && solid(x, y - v, z - 1))) s = half ? SLAB_TOP : SLAB_BOTTOM;
     if (!s || (s > 2 && !HALF[sub[b]].stairs)) continue;
-    shape[i] = s; newB[i] = sub[b];
+    shape[i] = s;
+    if (sub[b] !== b) { // recolor in place: decisions read only air/solid, which a recolor keeps
+      grid[i] = sub[b];
+      if (m.counts) { m.counts.set(b, m.counts.get(b) - 1); m.counts.set(sub[b], (m.counts.get(sub[b]) || 0) + 1); if (!m.counts.get(b)) m.counts.delete(b); }
+    }
   }
-  const counts = new Map();
-  for (let i = 0; i < n; i++) {
-    if (newB[i] >= 0) grid[i] = newB[i];
-    if (grid[i] >= 0) counts.set(grid[i], (counts.get(grid[i]) || 0) + 1);
-  }
-  m.counts = counts;
   m.shape = shape;
   return setCorners(m);
 }
 
 // Sets every stair's corner (inner/outer/straight) from its neighbours, as the game will. In place.
+// Corners depend only on neighbours' facing and half (never their corner), so this works in place.
 export function setCorners(m) {
-  const { sx, sy, sz, shape } = m, base = Uint8Array.from(shape, s => s > 2 ? s - (s - 3) % 5 : s);
+  const { sx, sy, sz, shape } = m;
   for (let y = 0, i = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++, i++)
-    if (base[i] > 2) shape[i] = base[i] + stairCorner(m, base, x, y, z);
+    if (shape[i] > 2) shape[i] = shape[i] - (shape[i] - 3) % 5 + stairCorner(m, shape, x, y, z);
   return m;
 }
-
-// Count of cells that are not full blocks.
-export const shapedCount = m => { let k = 0; if (m.shape) for (const s of m.shape) if (s) k++; return k; };

@@ -37,12 +37,13 @@ export function shadeTable(blocks) {
 function put(o, q, x, y, z, f, b, table, ox, oz, h = -1) {
   const c = (b * 6 + f) * 3, r = table[c], g = table[c + 1], bl = table[c + 2], { pos, col, uv } = o;
   x -= ox; z -= oz;
-  let k = 1, i = 0, j = 0, l = 0;
-  if (h >= 0) { k = 0.5; i = (h & 1) / 2; l = ((h >> 1) & 1) / 2; j = (h >> 2) / 2; x += i; y += j; z += l; }
+  const k = h < 0 ? 1 : 0.5, i = h < 0 ? 0 : (h & 1) / 2, l = h < 0 ? 0 : ((h >> 1) & 1) / 2, j = h < 0 ? 0 : (h >> 2) / 2;
+  x += i; y += j; z += l;
   for (let t = 0, a = f * 12, v = q * 12; t < 4; t++, a += 3, v += 3) {
     pos[v] = x + CORNERS[a] * k; pos[v + 1] = y + CORNERS[a + 1] * k; pos[v + 2] = z + CORNERS[a + 2] * k;
     col[v] = r; col[v + 1] = g; col[v + 2] = bl;
   }
+  if (h < 0) { uv.set(UV, q * 8); return; }
   // texture coordinates follow the sub-cell, so half faces show half the pattern
   const u0 = f < 2 ? l : i, v0 = f === 2 || f === 3 ? l : j;
   for (let t = 0; t < 4; t++) { uv[q * 8 + t * 2] = u0 + UV[t * 2] * k; uv[q * 8 + t * 2 + 1] = v0 + UV[t * 2 + 1] * k; }
@@ -59,8 +60,6 @@ function alloc(n) {
 // Face f: neighbor step (dx, dy, dz), and the sub-cell bit that moves along it.
 const STEP = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const AXIS_BIT = [1, 1, 4, 4, 2, 2];
-// Sub-cells on the side of a cell that face f touches: the 4 with that axis bit set (+) or clear (-).
-const SIDE = STEP.map((_, f) => [0, 1, 2, 3, 4, 5, 6, 7].filter(h => !!(h & AXIS_BIT[f]) === (f % 2 === 0)));
 
 // Calls emit(f, h) for every exposed face of cell p (h = -1 whole face, else a half-size sub-cell face).
 // occ(p) = sub-cell occupancy (255 = full block, 0 = air or outside).
@@ -79,7 +78,7 @@ function cellFaces(m, x, y, z, p, occAt, emit) {
     }
   }
 }
-const occOf = (m, OCC) => {
+const occOf = m => {
   const { grid, shape } = m;
   return shape ? p => grid[p] < 0 ? 0 : OCC[shape[p]] : p => grid[p] < 0 ? 0 : 255;
 };
@@ -89,17 +88,21 @@ const occOf = (m, OCC) => {
 // Returns { pos, col, uv, idx, layerEnd } where layerEnd[y] = index count after layer y.
 export function meshModel(m, table) {
   const { sx, sy, sz, grid } = m, ox = sx / 2, oz = sz / 2, row = sx, slab = sx * sz;
-  const occAt = occOf(m, OCC);
-  // pass 1: bit f set = whole face f exposed; 64 = has shaped faces (cell or a shaped neighbor)
-  const mask = new Uint8Array(grid.length);
+  const occAt = occOf(m);
+  // pass 1: bit f set = whole face f exposed; 64 = meshed by sub-cells (a shaped cell or one next to it)
+  const mask = new Uint8Array(grid.length), shape = m.shape;
+  if (shape) for (let y = 0, p = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++, p++) {
+    if (!shape[p]) continue;
+    mask[p] = 64;
+    if (x > 0) mask[p - 1] = 64; if (x < sx - 1) mask[p + 1] = 64;
+    if (z > 0) mask[p - row] = 64; if (z < sz - 1) mask[p + row] = 64;
+    if (y > 0) mask[p - slab] = 64; if (y < sy - 1) mask[p + slab] = 64;
+  }
   let n = 0;
-  const count = () => { n++; };
+  const count = () => n++;
   for (let y = 0, p = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++, p++) {
-    if (grid[p] < 0) continue;
-    if (m.shape && (m.shape[p] || (x < sx - 1 && m.shape[p + 1]) || (x > 0 && m.shape[p - 1]) || (y < sy - 1 && m.shape[p + slab])
-      || (y > 0 && m.shape[p - slab]) || (z < sz - 1 && m.shape[p + row]) || (z > 0 && m.shape[p - row]))) {
-      mask[p] = 64; cellFaces(m, x, y, z, p, occAt, count); continue;
-    }
+    if (grid[p] < 0) { mask[p] = 0; continue; }
+    if (mask[p] === 64) { cellFaces(m, x, y, z, p, occAt, count); continue; }
     let b = 0;
     if (x === sx - 1 || grid[p + 1] < 0) b |= 1;
     if (x === 0 || grid[p - 1] < 0) b |= 2;
@@ -128,7 +131,7 @@ export function meshModel(m, table) {
 // Top faces of layer `top` that are hidden in the full model (a block sits on them)
 // but show when the view is cut at `top`. Same layout as meshModel, no layerEnd.
 export function capFaces(m, top, table) {
-  const { sx, sy, sz, grid } = m, ox = sx / 2, oz = sz / 2, occAt = occOf(m, OCC);
+  const { sx, sy, sz, grid } = m, ox = sx / 2, oz = sz / 2, occAt = occOf(m);
   if (top < 0 || top >= sy - 1) return alloc(0);
   const row = top * sz * sx, up = (top + 1) * sz * sx;
   // per cell: -1 whole top face, else a mask of the upper sub-cells (bits 4..7) whose top is covered

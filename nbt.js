@@ -1,5 +1,5 @@
 // Minimal NBT writer (big-endian for Java, little-endian for Bedrock) + .litematic (Litematica) and .schem (Sponge v2) exporters.
-import { javaState } from './export-common.js';
+import { javaState, usedBlocks } from './export-common.js';
 
 const T = { byte: 1, short: 2, int: 3, long: 4, bytes: 7, str: 8, list: 9, comp: 10, ints: 11, longs: 12 };
 export const n = {
@@ -67,19 +67,14 @@ export async function gzip(bytes) {
 // Java 1.20.1. Newer games upgrade older data on load; older games reject newer data.
 export const DATA_VERSION = 3465;
 
-// Distinct [block, shape] states in the model (shape from shapes.js, 0 = full) and each cell's palette
-// value (0 = air). Full blocks sorted by palette index, then slabs/stairs in grid order.
+// Palette value per cell (0 = air, else 1 + slot in usedBlocks(m).states).
 function usedPalette(m) {
-  const { grid, shape } = m, ids = [...new Set(grid)].filter(b => b >= 0).sort((a, b) => a - b).map(b => [b, 0]);
-  const key = new Map(ids.map(([b], k) => [b * 64, k + 1]));
-  if (shape) for (let i = 0; i < grid.length; i++) if (grid[i] >= 0 && shape[i] && !key.has(grid[i] * 64 + shape[i])) {
-    ids.push([grid[i], shape[i]]); key.set(grid[i] * 64 + shape[i], ids.length);
-  }
-  const vals = new Uint32Array(grid.length);
-  for (let i = 0; i < grid.length; i++) if (grid[i] >= 0) vals[i] = key.get(grid[i] * 64 + (shape ? shape[i] : 0));
+  const { states: ids, at } = usedBlocks(m), { grid, shape } = m, vals = new Uint32Array(grid.length);
+  for (let i = 0; i < grid.length; i++) if (grid[i] >= 0) vals[i] = at(grid[i], shape ? shape[i] : 0) + 1;
   return { ids, vals };
 }
-const javaEntry = ([b, s]) => {
+// Java palette entry { Name, Properties? } for block b with shape s (structures, litematic).
+export const javaEntry = ([b, s]) => {
   const st = javaState(b, s), v = { Name: n.str(st.name) }, p = Object.entries(st.props);
   if (p.length) v.Properties = n.comp(Object.fromEntries(p.map(([k, x]) => [k, n.str(x)])));
   return { v };

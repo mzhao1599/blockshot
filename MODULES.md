@@ -15,6 +15,7 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `config.js` | `SITE_URL`, the one place the site address lives | |
 | `depth.js` | depth model load + run | API below |
 | `live.js` | live webcam mirror: camera, per-frame depth + build, Freeze, Stop | API below |
+| `shapes.js` | half blocks: edge cells -> slabs and stairs (pure), shape codes, half-block ids per family, materials | API below |
 | `cutout.js` | subject cutout model (SlimSAM, Apache-2.0), auto prompt + tap to pick, masked crop | API below |
 
 ## Mount slots (index.html)
@@ -30,7 +31,8 @@ Each is a `<div>` with `display:contents`, so it adds no box and no gap; render 
 
 ## Voxel model
 
-`{ sx, sy, sz, grid: Int16Array, total, counts: Map<blockIndex, n> }`, `grid[(y*sz + z)*sx + x]`, `-1` = air. Front faces +Z (south).
+`{ sx, sy, sz, grid: Int16Array, total, counts: Map<blockIndex, n>, shape?: Uint8Array }`, `grid[(y*sz + z)*sx + x]`, `-1` = air. Front faces +Z (south).
+`shape` (optional, same index as grid; absent = every cell a full block): 0 full, 1 bottom slab, 2 top slab, 3.. stairs (`shapes.js` `decode`). A shaped cell's grid value is its base block (oak_planks for an oak stair); `counts` counts base blocks, `materials(m)` gives the real items (slab and stair ids). Code that copies or turns a model must carry `shape` (turn stairs with `rotateShape`).
 
 ## Worker messages (`pipeline.worker.js`)
 
@@ -41,21 +43,30 @@ Request (main -> worker):
   alpha?: Uint8Array w*h,   // optional cutout mask; default = rgba alpha
   opts: { palette, dither (0..1), maxDepth (blocks), cut (0..1), solid,
           subject: 0 | maskVersion,   // non-zero: rgba is the cut-out subject (mask in rgba alpha), depth is cropped to it
-          statue: bool } }             // with subject: two-sided free-standing build; maxDepth/20 = thickness scale
+          statue: bool,                 // with subject: two-sided free-standing build; maxDepth/20 = thickness scale
+          smooth?: bool } }             // slabs and stairs on edges (shapes.js); undefined = off
 ```
 Response (worker -> main): `{ id, model, mesh, ms: { model, mesh } }` or `{ id, error }`.
-`model.grid` and the `mesh` arrays are transferred. `mesh` is the output of `meshModel` (below).
+`model.grid`, `model.shape` and the `mesh` arrays are transferred. `mesh` is the output of `meshModel` (below).
 
 Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job runs only mark it dirty; when the reply lands the newest settings are sent. Replies for an older photo are dropped (`validFrom`).
 
-Worker steps: mask (alpha >= 80 for a subject, else 128; specks dropped, pin holes filled) -> depth normalized inside the mask + 3x3 median + joint bilateral -> matchBlocks (exact, 32^3 Oklab candidate grid per palette) -> `voxelizeStatue` (subject + statue) or `voxelize` (relief) -> `removeIslands` (face+edge connected; keeps the biggest part and parts >= 12 blocks and 5% of it).
+Worker steps: mask (alpha >= 80 for a subject, else 128; specks dropped, pin holes filled) -> depth normalized inside the mask + 3x3 median + joint bilateral -> matchBlocks (exact, 32^3 Oklab candidate grid per palette) -> `voxelizeStatue` (subject + statue) or `voxelize` (relief) -> `removeIslands` (face+edge connected; keeps the biggest part and parts >= 12 blocks and 5% of it) -> `shapeModel` when `smooth`.
 In statue mode `sz` is back + front thickness: z < center plane is the back half (darker matched colors), front faces still +Z.
 
 ## Mesh (`mesh.js`)
 
 - `shadeTable(BLOCKS)` -> Float32Array of linear RGB per (block, face), Minecraft-style shade baked in, up faces use `block.top` when present (top 1.0, front/back 0.86, east/west 0.72, bottom 0.5).
 - `meshModel(m, table)` -> `{ pos, col, uv, idx, layerEnd }`. Only faces next to air. Faces are written layer by layer, so `layerEnd[y]` (index count) is where layer y ends.
+- Shaped cells (`model.shape`) are meshed as half-size sub-cells (`OCC` in shapes.js), with exact culling against their neighbors.
 - `capFaces(m, top, table)` -> the top faces of layer `top` that a block above would hide; shown when the view is cut at `top`.
+
+## shapes.js
+
+- `shapeModel(m, { palette, version, tol })` -> m, in place: sets `m.shape`, may recolor edge cells to a block with half blocks within `tol` (Oklab, hue counted double; default `TOL` 0.05) from the same palette, rebuilds `counts`. Rules: top/bottom surface cells with a one-block step get stairs (tall side toward the solid side), one-wide ridges get slabs; the ground below the model counts as solid; cells next to a hollow inside are never shaped.
+- `materials(m)` -> Map item id -> `{ n, rgb }`; `itemId(b, s)`, `stateLabel(b, s)` for lists and guides.
+- `HALF[blockIndex]` -> `{ slab, stairs, bslab, bstairs, since }` or null. Concrete, wool and terracotta have none (Java 26.x wool/concrete slabs are not in Bedrock, so left out).
+- Exporters: `javaState(b, s)` / `bedrockState(b, s, quarter)` in export-common.js; `usedBlocks(m).states` lists [block, shape] pairs and `at(b, s)` their palette slot.
 
 ## view3d.js
 
