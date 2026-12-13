@@ -1,9 +1,10 @@
 // Unit tests for shapes.js: slab/stair rules, recolor, hollow builds stay closed, stair corners, exporters
 // name the right states. usage: node test/shapes.mjs
 import { BLOCKS, voxelizeStatue, inflate } from '../core.js';
-import { shapeModel, decode, stairCode, OCC, HALF, substitutes, materials, itemId, rotateShape, SLAB_BOTTOM } from '../shapes.js';
+import { shapeModel, decode, stairCode, OCC, HALF, substitutes, TOL, materials, itemId, rotateShape, SLAB_BOTTOM } from '../shapes.js';
 import { javaState, bedrockState, usedBlocks, buildSlug } from '../export-common.js';
 import { facingModel } from '../export-bedrock.js';
+import { buildGuide } from '../guide.js';
 
 let fails = 0;
 const ok = (c, msg) => { if (!c) { fails++; console.log('FAIL', msg); } };
@@ -29,6 +30,9 @@ const at = (m, x, y, z) => (y * m.sz + z) * m.sx + x;
   const mats = materials(m);
   ok(mats.get('oak_stairs')?.n === 24 && mats.get('oak_slab')?.n === 3, 'materials name slabs and stairs ' + JSON.stringify([...mats]));
   ok([...mats.values()].reduce((a, e) => a + e.n, 0) === H.reduce((a, h) => a + h * 3, 0), 'materials sum to the block count');
+  const g = buildGuide(m, BLOCKS);
+  ok(g.totals.get('oak_stairs') === 24 && g.totals.get('oak_slab') === 3 && g.totals.get('oak_planks') === 48, 'guide shopping list ' + JSON.stringify([...g.totals]));
+  ok(g.html.includes('oak stairs (tall side east)') && g.html.includes('oak slab (bottom half)'), 'guide legend names each half-block state');
 }
 // 2. overhang: a ledge whose underside steps -> upside-down stairs
 {
@@ -47,7 +51,9 @@ const at = (m, x, y, z) => (y * m.sz + z) * m.sx + x;
 {
   const sub = substitutes('all');
   ok(sub[OAK] === OAK, 'oak keeps itself');
-  ok(sub[WHITE] >= 0 && HALF[sub[WHITE]], 'white concrete -> ' + (sub[WHITE] >= 0 ? BLOCKS[sub[WHITE]].id : 'none'));
+  const LG = id('light_gray_concrete');
+  ok(sub[LG] >= 0 && HALF[sub[LG]], 'light gray concrete -> ' + (sub[LG] >= 0 ? BLOCKS[sub[LG]].id : 'none'));
+  ok([...sub].every((v, b) => v < 0 || Math.hypot(...BLOCKS[b].lab.map((x, k) => x - BLOCKS[v].lab[k])) <= TOL), 'every recolor within TOL');
   const subC = substitutes('colors');
   ok([...subC].every(v => v < 0), 'concrete + wool palette has no half blocks on 1.20.1, so nothing is shaped');
   ok(![...substitutes('all', '1.20.1')].includes(id('tuff')), 'no tuff half blocks before 1.21');

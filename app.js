@@ -1,6 +1,7 @@
 // DOM wiring only: inputs, sliders, status, shopping list, layer guide, export.
 // Heavy work lives in pipeline.worker.js (blocks + voxels + mesh), view3d.js and depth.js.
 import { BLOCKS, stacks } from './core.js';
+import { materials } from './shapes.js'; // w9-halfblocks: slab/stair counts
 import { litematic, schem } from './nbt.js';
 import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
@@ -20,8 +21,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nice = id => id.replace(/_/g, ' ');
 function drawMats() {
   const m = S.m;
-  const rows = [...m.counts].sort((a, b) => b[1] - a[1]);
-  $('mats').innerHTML = rows.map(([b, n]) => `<li><i style="background:rgb(${BLOCKS[b].rgb})"></i><span>${esc(nice(BLOCKS[b].id))}<small>${n >= 1728 ? (n / 1728).toFixed(1) + ' shulker boxes' : ''}</small></span><b>${n.toLocaleString()}<small>${stacks(n)}</small></b></li>`).join('');
+  const rows = [...materials(m)].map(([id, e]) => [id, e.n, e.rgb]).sort((a, b) => b[1] - a[1]); // w9-halfblocks: by item id
+  $('mats').innerHTML = rows.map(([id, n, rgb]) => `<li><i style="background:rgb(${rgb})"></i><span>${esc(nice(id))}<small>${n >= 1728 ? (n / 1728).toFixed(1) + ' shulker boxes' : ''}</small></span><b>${n.toLocaleString()}<small>${stacks(n)}</small></b></li>`).join('');
   $('stats').textContent = `${m.sx} × ${m.sy} × ${m.sz} · ${m.total.toLocaleString()} blocks · ${rows.length} kinds`;
 }
 function drawLayer() {
@@ -68,7 +69,8 @@ function rebuild() {
   worker.postMessage({
     id: inFlight, rgba: pixels(W, H), w: W, h: H, depth: subjectOn() ? S.cut.depth : S.depth,
     opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked,
-      subject: subjectOn() ? S.cut.ver : 0, statue: subjectOn() && $('statue').checked }, // w3-likeness
+      subject: subjectOn() ? S.cut.ver : 0, statue: subjectOn() && $('statue').checked, // w3-likeness
+      smooth: $('smooth').checked }, // w9-halfblocks
   });
 }
 worker.onmessage = ({ data: r }) => {
@@ -97,7 +99,9 @@ const labels = () => {
   $('cv').textContent = $('c').value + '%'; $('tv').textContent = $('t').value + '%';
 };
 for (const id of ['w', 'd', 'c', 't']) $(id).addEventListener('input', () => { labels(); rebuild(); });
-for (const id of ['pal', 'solid']) $(id).addEventListener('change', rebuild);
+// w9-halfblocks: slabs and stairs on edges, on by default
+$('solid').closest('label').insertAdjacentHTML('afterend', '<label class="check"><input type="checkbox" id="smooth" checked> Smooth edges (slabs &amp; stairs)</label>');
+for (const id of ['pal', 'solid', 'smooth']) $(id).addEventListener('change', rebuild);
 $('layerR').addEventListener('input', e => { S.layer = +e.target.value; if (S.m) { view.setLayer(S.layer); drawLayer(); } });
 
 // ---------- depth model (runs in the browser) ----------

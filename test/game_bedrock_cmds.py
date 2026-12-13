@@ -12,6 +12,7 @@ import json, os, shutil, sys
 GAP, Y = 2, -60  # Bedrock superflat: grass top at -61, feet at -60
 # facing: forward (x,z), right (x,z), yaw
 FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0, 1), -90), 'w': ((-1, 0), (0, -1), 90)}
+CW_W = [3, 0, 2, 1]  # weirdo_direction of north, east, south, west (clockwise)
 SPOTS = ['console', 'n', 's', 'e', 'w', 'mcs']  # mcs: the standalone .mcstructure, /structure load, faces south
 PREFILL = {'small', 'states'}  # box full of stone first: empty cells (structure void) must leave it alone
 MCS = {'small', 'states', 'air'}  # fit in a structure block (64 x 384 x 64)
@@ -50,6 +51,8 @@ for ci, case in enumerate(cases):
             fwd, lat = GAP + (sz - 1 - z), x - sx // 2
             if bp.get('pillar_axis') in ('x', 'z') and fc in 'ew':  # a log on its side turns with the build
                 bp = {**bp, 'pillar_axis': {'x': 'z', 'z': 'x'}[bp['pillar_axis']]}
+            if 'weirdo_direction' in bp and spot != 'mcs':  # stairs turn with it: n/e/s/w = 0..3 quarter turns clockwise
+                bp = {**bp, 'weirdo_direction': CW_W[(CW_W.index(bp['weirdo_direction']) + 'nesw'.index(fc)) % 4]}
             if spot == 'mcs': want[(X + x, Y + y, Z + z)] = bn + states(bp); continue  # lower corner, no turn
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = bn + states(bp)
         xs = [p[0] for p in want] + [X]; zs = [p[2] for p in want] + [Z]
@@ -88,5 +91,27 @@ for ci, case in enumerate(cases):
         print(f'EXPECT {case} {spot} {len(want)}', file=sys.stderr)
     out += [f'# case {case}'] + area + ['#WAIT 10'] + prep + ['#WAIT 3'] + place + ['#WAIT 5'] + check
     out += [f'tickingarea remove {a.split()[-1]}' for a in area] + ['kill @e[type=armor_stand]']
+# Physical probe (where the half really is, not just the state's name): armor stands dropped on the high and
+# low quarter of lone oak stairs (each weirdo_direction, upright), an upside-down stair and both slabs. A stand on a
+# low part stands 0.5 up, so the grass under the block is 0.75 below its feet; on a high part the block itself is.
+PX, PZ = -300, -300
+probe_prep, probe_check, n_probe = [], [], 0
+for k, (block, parts) in enumerate([(f'oak_stairs ["weirdo_direction"={w},"upside_down_bit"=false]', [(dx * 0.25, dz * 0.25, True), (-dx * 0.25, -dz * 0.25, False)])
+                                    for w, (dx, dz) in zip(CW_W, [(0, -1), (1, 0), (0, 1), (-1, 0)])]
+                                   + [('oak_stairs ["weirdo_direction"=3,"upside_down_bit"=true]', [(0, 0.25, True), (0, -0.25, True)]),
+                                      ('oak_slab ["minecraft:vertical_half"="bottom"]', [(0, 0, False)]), ('oak_slab ["minecraft:vertical_half"="top"]', [(0, 0, True)])]):
+    x = PX + 3 * k
+    probe_prep.append(f'setblock {x} {Y} {PZ} minecraft:{block}')
+    for j, (ox, oz, high) in enumerate(parts):
+        name = f'bsp{k}_{j}'
+        probe_prep.append(f'summon armor_stand {x + 0.5 + ox} {Y + 1.5} {PZ + 0.5 + oz} 0 0 minecraft:entity_spawned {name}')
+        want = 'minecraft:' + block.split(' ')[0] if high else 'minecraft:grass_block'
+        probe_check.append(f'execute as @e[type=armor_stand,name={name}] at @s if block ~ ~-0.75 ~ {want} run scoreboard players add "ok:probe:phys" bs 1')
+        probe_check.append(f'execute as @e[type=armor_stand,name={name}] at @s unless block ~ ~-0.75 ~ {want} run scoreboard players set "F:probe:phys:{x},{k},{j}" bs 1')
+        n_probe += 1
+open(f'{pack}/functions/bscheck/probe.mcfunction', 'w').write('\n'.join(probe_check) + '\n')
+print(f'EXPECT probe phys {n_probe}', file=sys.stderr)
+out += ['# probe', f'tickingarea add {PX - 2} {Y} {PZ - 2} {PX + 30} {Y} {PZ + 2} bsprobe', '#WAIT 10'] + probe_prep + ['#WAIT 5',
+        'function bscheck/probe', 'scoreboard players add "ok:probe:phys" bs 0', 'tickingarea remove bsprobe']
 out += ['scoreboard players list *', 'scoreboard players list', 'scoreboard players set BSDONE bs 1']
 print('\n'.join(out))

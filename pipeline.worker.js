@@ -2,6 +2,7 @@
 // Message shapes are documented in MODULES.md.
 import { BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample } from './core.js';
 import { meshModel, shadeTable } from './mesh.js';
+import { shapeModel } from './shapes.js';
 
 const table = shadeTable(BLOCKS);
 // Per photo + size + mask: cleaned mask, smoothed depth, statue body shape. Sliders reuse it.
@@ -45,12 +46,13 @@ function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
       model = voxelize({ blocks, depth, alpha: keep.map(v => v * 255), w: W, h: H, maxDepth: nd ? opts.maxDepth : 0, cutoff: cut, solid: opts.solid });
     }
     removeIslands(model);
+    if (opts.smooth) shapeModel(model, { palette: opts.palette }); // slabs and stairs on edges (w9-halfblocks)
     const t1 = performance.now();
     const mesh = meshModel(model, table);
     const t2 = performance.now();
     const ms = { model: t1 - t0, mesh: t2 - t1 };
     self.postMessage({ id, model, mesh, ms },
-      [model.grid.buffer, mesh.pos.buffer, mesh.col.buffer, mesh.uv.buffer, mesh.idx.buffer, mesh.layerEnd.buffer]);
+      [model.grid.buffer, ...(model.shape ? [model.shape.buffer] : []), mesh.pos.buffer, mesh.col.buffer, mesh.uv.buffer, mesh.idx.buffer, mesh.layerEnd.buffer]);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.stack || err) });
   }

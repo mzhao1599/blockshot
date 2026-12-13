@@ -1,11 +1,12 @@
 // Writes the no-mod game exports for several test models plus the expected voxels (by block id) for check_game.py.
 // usage: node test/make-game.mjs <outdir>
-import { BLOCKS, available, matchBlocks, voxelize } from '../core.js';
+import { BLOCKS, available, matchBlocks, voxelize, voxelizeStatue, inflate } from '../core.js';
+import { shapeModel, setCorners, stairCode, decode, HALF } from '../shapes.js';
 // TARGET=<game version> limits random blocks to ones that exist there (default: newest, all blocks).
 const POOL = BLOCKS.filter(b => !process.env.TARGET || available(b, process.env.TARGET)).map(b => b.i);
 import { exportDatapack, datapackInfo } from '../export-java.js';
 import { exportMcpack, exportMcstructure } from '../export-bedrock.js';
-import { javaName, bedrockName, buildSlug } from '../export-common.js';
+import { buildSlug, javaState, bedrockState } from '../export-common.js';
 import { writeFileSync, mkdirSync, readFileSync } from 'fs';
 
 const out = process.argv[2];
@@ -35,7 +36,54 @@ const cases = {
   air: [model(20, 10, 60, 0.3, any), { name: 'air', clearAir: true }], // > 48 on z, air written (game test)
   states: [model(50, 6, 4, 0.5, () => quartz.i), { name: 'pillars' }],
   palette: [row(BLOCKS.map(b => b.i)), { name: 'every block' }],   // one of EVERY palette block: checks each id
+  halves: [halves(), { name: 'halves' }],                          // every slab/stair kind, facing, half and corner
+  shaped: [shapedStatue(), { name: 'shaped statue' }],             // a hollow statue smoothed by shapeModel, > 48 wide
 };
+function counted(m) { const counts = new Map(); let total = 0; for (const b of m.grid) if (b >= 0) { counts.set(b, (counts.get(b) || 0) + 1); total++; } return Object.assign(m, { counts, total }); }
+// Every family with half blocks, once each: a row of lone stairs (4 facings x 2 halves) and both slabs; then, in
+// oak and stone, rings of stairs facing out and in around a block, both halves, so the game's corner rule makes
+// inner_left/right and outer_left/right stairs. Stair corners come from setCorners (Java's rule).
+function halves() {
+  const fams = BLOCKS.filter(b => HALF[b.i] && (!process.env.TARGET || available(b, process.env.TARGET) && available({ since: HALF[b.i].since }, process.env.TARGET)));
+  const sx = 2 + 2 * 10, sz = 2 * fams.length + 12, sy = 2;
+  const grid = new Int16Array(sx * sy * sz).fill(-1), shape = new Uint8Array(grid.length);
+  const set = (x, y, z, b, s) => { const i = (y * sz + z) * sx + x; grid[i] = b; shape[i] = s; };
+  fams.forEach((B, r) => {
+    const z = 2 * r, b = B.i;
+    set(0, 0, z, b, 1); set(2, 1, z, b, 2); // bottom slab on the ground, top slab in the air
+    if (HALF[b].stairs) for (let f = 0; f < 4; f++) for (let h = 0; h < 2; h++) set(4 + 2 * (f * 2 + h), h, z, b, stairCode(f, h));
+  });
+  const z0 = 2 * fams.length + 1;
+  [['oak_planks', 1], ['stone', 7], ['cobblestone', 13]].forEach(([fid, x0], k) => {
+    const b = BLOCKS.find(B => B.id === fid).i;
+    for (const [h, out] of [[0, 1], [1, 0]].map(([h, o]) => [k === 1 ? 1 - h : h, k === 2 ? 1 - o : o])) {
+      const cz = z0 + 1 + h * 5, cx = x0 + 1;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) { set(cx, h, cz, b, 0); continue; }
+        // facing away from the centre (out) or toward it; corners pick the x direction
+        const f = dx ? (dx > 0 ? 1 : 3) : (dz > 0 ? 2 : 0), g = out ? f : (f + 2) & 3;
+        set(cx + dx, h, cz + dz, b, stairCode(g, h));
+      }
+    }
+  });
+  const m = counted({ sx, sy, sz, grid, shape });
+  setCorners(m);
+  const seen = new Set(); for (const s of shape) if (s > 2) { const d = decode(s); seen.add(d.half + ':' + d.corner); }
+  if (seen.size !== 10) throw new Error('halves case misses a corner kind: ' + [...seen]);
+  return m;
+}
+// A hollow statue (round body, two ears) in stone, oak, light grey concrete (recolored to a stone block)
+// and pink wool (stays full), smoothed with shapeModel on the 'all' palette.
+function shapedStatue() {
+  const w = 60, h = 40, mask = new Uint8Array(w * h), blocks = new Int16Array(w * h).fill(-1);
+  const pick = ['stone', 'oak_planks', 'light_gray_concrete', 'pink_wool'].map(id => BLOCKS.find(b => b.id === id).i);
+  for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
+    const p = v * w + u, body = (u - 30) ** 2 / 676 + (v - 24) ** 2 / 225 < 1, ear = v < 12 && (Math.abs(u - 14 - v / 3) < 3 || Math.abs(u - 46 + v / 3) < 3);
+    if (body || ear) { mask[p] = 1; blocks[p] = pick[(u >> 3) % 4]; }
+  }
+  const m = voxelizeStatue({ blocks, dark: blocks, depth: null, mask, shape: inflate(mask, w, h), w, h, scale: 1, solid: false });
+  return shapeModel(m, { palette: 'all', version: process.env.TARGET || '1.20.1' });
+}
 // a 1-high, 1-deep row of the given blocks, x = position in the list
 function row(ids) {
   const grid = Int16Array.from(ids), counts = new Map();
@@ -60,18 +108,24 @@ for (const [key, [m, opts]] of Object.entries(cases)) {
   const vox = [];
   for (let y = 0; y < m.sy; y++) for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
     const b = m.grid[(y * m.sz + z) * m.sx + x];
-    if (b >= 0) { const B = BLOCKS[b]; vox.push([x, y, z, javaName(B), bedrockName(B), B.states?.java ?? {}, B.states?.bedrock ?? {}]); }
+    const i = (y * m.sz + z) * m.sx + x, s = m.shape ? m.shape[i] : 0;
+    if (b >= 0) { const J = javaState(b, s), R = bedrockState(b, s); vox.push([x, y, z, J.name, R.name, J.props, R.states]); }
   }
   // negative control for the game tests (BS_MUTATE=1): the files get a made-up id and two swapped ids,
   // while the expected voxels above keep the real ones, so the game check must fail on exactly those
   const mut = process.env.BS_MUTATE && key === 'palette' ? ['acacia_planks', 'andesite', 'calcite'].map(id => BLOCKS.find(b => b.id === id)) : null;
   const unmut = mut?.map(b => b.bedrock);
   if (mut) { mut[0].bedrock = 'not_a_block'; [mut[1].bedrock, mut[2].bedrock] = [unmut[2], unmut[1]]; }
+  // negative control for half blocks: the files get one stair turned and one slab flipped
+  const flip = process.env.BS_MUTATE && key === 'halves' ? [m.shape.findIndex(v => v > 2), m.shape.indexOf(1)] : null;
+  const unflip = flip?.map(i => m.shape[i]);
+  if (flip) { const d = decode(unflip[0]); m.shape[flip[0]] = stairCode((d.facing + 1) & 3, d.half, d.corner); m.shape[flip[1]] = 2; }
   writeFileSync(`${out}/${key}.datapack.zip`, await exportDatapack(m, opts));
   writeFileSync(`${out}/${key}.mcpack`, await exportMcpack(m, opts));
   writeFileSync(`${out}/${key}.mcstructure`, await exportMcstructure(m, opts));
   writeFileSync(`${out}/${key}.json`, JSON.stringify({ size: [m.sx, m.sy, m.sz], slug: buildSlug(m, opts.name), clearAir: !!opts.clearAir, vox }));
   Object.assign(quartz, saved);
+  flip?.forEach((i, k) => { m.shape[i] = unflip[k]; });
   mut?.forEach((b, k) => { b.bedrock = unmut[k]; });
   summary[key] = [m.sx, m.sy, m.sz, m.total, datapackInfo(m, opts).command];
 }

@@ -14,7 +14,7 @@ JAR=${JAR:-$HOME/.claude/orchestrator-state/blockshot/rig/server.jar}
 PORT=${PORT:-25590}
 PY=${PY:-python3}
 W=${1:-test-out/game-java}
-CASES="wide air small states"
+CASES="wide air small states halves shaped"
 
 [ "${ACCEPT_EULA:-}" = 1 ] || { echo "refusing: set ACCEPT_EULA=1 only once the EULA has been accepted by its owner"; exit 2; }
 "$JAVA" -version >/dev/null 2>&1 || { echo "no java at $JAVA"; exit 2; }

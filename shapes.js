@@ -129,7 +129,7 @@ function stairCorner(m, shape, x, y, z) {
 // ---------- shaping ----------
 // Oklab distance (with the matcher's noise penalty) a recolor may cost: an edge cell whose block has no
 // half blocks may take the nearest block that has them, if it is at most this far.
-export const TOL = 0.06;
+export const TOL = 0.05;
 
 // Which palette blocks can be shaped for this palette and game version, and what each block becomes
 // on an edge: sub[b] = b (has half blocks), another block (recolor within tol) or -1 (stays full).
@@ -144,7 +144,8 @@ export function substitutes(palette = 'cheap', version = '1.20.1', tol = TOL) {
     let best = -1, bd = tol * tol;
     for (const c of can) {
       if (c === b) { best = c.i; break; }
-      const d = (b.lab[0] - c.lab[0]) ** 2 + (b.lab[1] - c.lab[1]) ** 2 + (b.lab[2] - c.lab[2]) ** 2 + Math.max(0, c.noise - b.noise) ** 2 * 0.16;
+      // hue/chroma counts double: grey wood turning brown shows far more than a small lightness step
+      const d = (b.lab[0] - c.lab[0]) ** 2 + 4 * ((b.lab[1] - c.lab[1]) ** 2 + (b.lab[2] - c.lab[2]) ** 2) + Math.max(0, c.noise - b.noise) ** 2 * 0.16;
       if (d <= bd) { bd = d; best = c.i; }
     }
     sub[b.i] = best;
@@ -217,8 +218,14 @@ export function shapeModel(m, { palette = 'cheap', version = '1.20.1', tol = TOL
   }
   m.counts = counts;
   m.shape = shape;
+  return setCorners(m);
+}
+
+// Sets every stair's corner (inner/outer/straight) from its neighbours, as the game will. In place.
+export function setCorners(m) {
+  const { sx, sy, sz, shape } = m, base = Uint8Array.from(shape, s => s > 2 ? s - (s - 3) % 5 : s);
   for (let y = 0, i = 0; y < sy; y++) for (let z = 0; z < sz; z++) for (let x = 0; x < sx; x++, i++)
-    if (shape[i] > 2) shape[i] += stairCorner(m, shape, x, y, z);
+    if (base[i] > 2) shape[i] = base[i] + stairCorner(m, base, x, y, z);
   return m;
 }
 

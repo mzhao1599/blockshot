@@ -16,7 +16,7 @@ IMAGE=${IMAGE:-itzg/minecraft-bedrock-server:latest}
 DATA=${DATA:-test-out/bds-data}
 PHOTO=${PHOTO:-$HOME/.claude/orchestrator-state/blockshot/rig/photos/dog.jpg}
 W=${1:-test-out/game-bedrock}
-CASES="small wide deep tall air states palette"
+CASES="small wide deep tall air states palette halves shaped"
 C=blockshot-bds-$(openssl rand -hex 3)
 
 [ "${ACCEPT_EULA:-}" = 1 ] || { echo "refusing: set ACCEPT_EULA=1 only once the EULA has been accepted by its owner"; exit 2; }
@@ -76,4 +76,4 @@ done < "$W/cmds.txt"
 wait_for 'for BSDONE to 1' 1800
 log > "$W/log.txt"
 
-python3 test/game_bedrock_check.py "$W" $CASES
+python3 test/game_bedrock_check.py "$W" $CASES probe
