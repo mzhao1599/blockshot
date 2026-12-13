@@ -12,6 +12,7 @@ import * as cutout from './cutout.js'; // w3-likeness
 import { mountMuseum } from './museum.js'; // w11-museum
 import { MODES, isFlat } from './modes.js'; // w10-modes
 import { mapDatapack, mapInfo, mapPixels, TILE } from './mapart.js'; // w10-modes
+import { lock } from './lock.js'; // w15-bedrock-modes: map art is Java-only
 import { TARGETS, savedTarget, saveTarget } from './gamever.js'; // w5b-infra: "My Minecraft" picker
 
 const $ = id => document.getElementById(id);
@@ -388,7 +389,7 @@ $('slot-controls').insertAdjacentHTML('afterbegin', `
 const HINTS = {
   statue: 'Cut-out subject, free-standing and rounded.', relief: 'The photo pops out of a wall, by depth.',
   mural: 'Flat upright picture, 1 block thick.', ground: 'Flat picture on the ground, 1 block thick. See it from above.',
-  map: 'Made for in-game maps: hold a map over it and the map shows your photo.',
+  map: 'Made for in-game maps: hold a map over it and the map shows your photo. Java Edition only.', // w15-bedrock-modes
 };
 const mapTiles = () => $('mapTiles').value.split('x').map(Number);
 function syncModes() {
@@ -402,6 +403,7 @@ function syncModes() {
   $('solid').closest('label').hidden = isFlat(m);
   $('smooth').closest('label').hidden = isFlat(m); // w9-halfblocks: flat builds stay full blocks
   $('mapBox').hidden = m !== 'map';
+  for (const b of document.querySelectorAll('button[data-f=bedrock], button[data-f=mcstructure]')) lock(b, 'w15-java-map', m === 'map'); // w15-bedrock-modes: Bedrock maps draw other colors and nothing snaps to the map grid
 }
 for (const r of document.querySelectorAll('[name=bmode]')) r.addEventListener('change', () => { S.mode = r.value; syncModes(); labels(); rebuild(); });
 for (const r of document.querySelectorAll('[name=mapStyle]')) r.addEventListener('change', rebuild);

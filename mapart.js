@@ -1,4 +1,5 @@
-// Map art (pure, no DOM): a picture built for Minecraft Java's in-game map items.
+// Map art (pure, no DOM): a picture built for Minecraft Java's in-game map items (Java only: Bedrock map colors differ
+// for 8 of the palette's 293 blocks, test/game-bedrock-map.sh, and Bedrock has no grid-snapping placement).
 // A map draws each column's top block in that block's MAP color (mapcolors.js, read from the game's code),
 // in one of 3 shades picked by height against the block one to the north (z-1):
 // higher = HIGH, same = NORMAL, lower = LOW (MapItem.update, scale 0: (h - hNorth) + +-0.2 vs +-0.6).
@@ -208,7 +209,7 @@ export const mapInfo = (m, { name = 'map art' } = {}) => {
       `Go to a flat open spot, stand inside the square you want${tx * ty > 1 ? ' for the top-left (north-west) map' : ''} and type /function blockshot:${slug}. It snaps to that square by itself.`,
       `Then hold an empty map anywhere inside ${tx * ty > 1 ? `each of the ${tx * ty} squares` : 'the square'} and use it. Stand near the middle, above the art.`,
       'Using the .litematic or .schem instead? Put the build\'s north-west corner at x = -64 + 128k, z = -65 + 128k (one row north of the square: that row sets the first row\'s shade).',
-      'Map colors are from Java Edition 26.3. Bedrock maps may show other colors.',
+      'Java Edition only. Bedrock maps draw some blocks in other colors (purples, lodestone, sculk, target and stripped acacia wood, checked on a Bedrock 1.26.70 server), and only the Java datapack snaps to the map grid, so the Bedrock downloads are off in this mode.',
     ],
   };
 };
