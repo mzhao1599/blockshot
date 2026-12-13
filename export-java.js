@@ -2,7 +2,7 @@
 // the player, front facing them. No mods. Works 1.20.1 through 26.x (both folder layouts shipped).
 import { n, encode, gzip, DATA_VERSION } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, javaName, javaProps, dispatcher } from './export-common.js';
+import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, javaState, dispatcher } from './export-common.js';
 
 // Data pack formats: 15 = 1.20.1 ... 129 = 26.4. Old games read pack_format/supported_formats,
 // 1.21.9+ reads min_format/max_format (and requires the old fields too when the range starts below 82).
@@ -16,9 +16,8 @@ const ROT = { n: 'none', s: '180', e: 'clockwise_90', w: 'counterclockwise_90' }
 // One structure template (gzipped big-endian NBT) for the box `t` of model `m`.
 // clearAir: also write air blocks so whatever was in the box (grass, hills) is replaced.
 export function structureNbt(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { clearAir = false, used = usedBlocks(m) } = {}) {
-  const { slot } = used;
-  const pal = used.blocks.map(b => {
-    const v = { Name: n.str(javaName(b)) }, p = Object.entries(javaProps(b));
+  const pal = used.states.map(([b, s]) => {
+    const st = javaState(b, s), v = { Name: n.str(st.name) }, p = Object.entries(st.props);
     if (p.length) v.Properties = n.comp(Object.fromEntries(p.map(([k, x]) => [k, n.str(x)])));
     return { v };
   });
@@ -26,8 +25,8 @@ export function structureNbt(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { c
   if (clearAir) pal.push({ v: { Name: n.str('minecraft:air') } });
   const [ox, oy, oz] = t.o, [w, h, l] = t.s, cells = [];
   for (let y = 0; y < h; y++) for (let z = 0; z < l; z++) for (let x = 0; x < w; x++) {
-    const b = m.grid[((y + oy) * m.sz + z + oz) * m.sx + x + ox];
-    if (b >= 0) cells.push(x, y, z, slot[b]); else if (clearAir) cells.push(x, y, z, AIR);
+    const i = ((y + oy) * m.sz + z + oz) * m.sx + x + ox;
+    if (m.grid[i] >= 0) cells.push(x, y, z, used.at(m.grid[i], m.shape ? m.shape[i] : 0)); else if (clearAir) cells.push(x, y, z, AIR);
   }
   function* items() {
     for (let k = 0; k < cells.length; k += 4)

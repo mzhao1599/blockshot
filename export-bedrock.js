@@ -2,7 +2,8 @@
 // loads the build in front of the player, front facing them. Phones, Windows; no add-ons store needed.
 import { n, encode } from './nbt.js';
 import { zip } from './zip.js';
-import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockName, bedrockStates, dispatcher } from './export-common.js';
+import { FACINGS, worldOf, tiles, usedBlocks, buildSlug, bedrockState, dispatcher } from './export-common.js';
+import { rotateShape } from './shapes.js';
 
 // Block-state version written into each palette entry: 1.21.60.33 as (major<<24)|(minor<<16)|(patch<<8)|rev.
 // The game upgrades entries written for an older version; ids here are the flattened (1.21+) ones.
@@ -15,18 +16,20 @@ const tagOf = v => typeof v === 'boolean' ? n.byte(v ? 1 : 0) : typeof v === 'nu
 // .mcstructure bytes for the box `t` of model `m` (core layout). Index order: z fastest, then y, then x.
 // clearAir: also write air so the box is emptied; otherwise empty cells are structure void (-1, leave as is).
 export function mcstructureBytes(m, t = { o: [0, 0, 0], s: [m.sx, m.sy, m.sz] }, { clearAir = false, used = usedBlocks(m), quarter = false } = {}) {
-  const { slot } = used;
-  const pal = used.blocks.map(b => ({ v: {
-    name: n.str(bedrockName(b)),
-    states: n.comp(Object.fromEntries(Object.entries(bedrockStates(b, quarter)).map(([k, v]) => [k, tagOf(v)]))),
-    version: n.int(BEDROCK_BLOCK_VERSION),
-  } }));
+  const pal = used.states.map(([b, s]) => {
+    const st = bedrockState(b, s, quarter);
+    return { v: {
+      name: n.str(st.name),
+      states: n.comp(Object.fromEntries(Object.entries(st.states).map(([k, v]) => [k, tagOf(v)]))),
+      version: n.int(BEDROCK_BLOCK_VERSION),
+    } };
+  });
   const AIR = clearAir ? pal.push({ v: { name: n.str('minecraft:air'), states: n.comp({}), version: n.int(BEDROCK_BLOCK_VERSION) } }) - 1 : -1;
   const [ox, oy, oz] = t.o, [w, h, l] = t.s, vol = w * h * l;
   const layer0 = new Int32Array(vol), layer1 = new Int32Array(vol).fill(-1);
   for (let y = 0; y < h; y++) for (let z = 0; z < l; z++) for (let x = 0; x < w; x++) {
-    const b = m.grid[((y + oy) * m.sz + z + oz) * m.sx + x + ox];
-    layer0[(x * h + y) * l + z] = b >= 0 ? slot[b] : AIR;
+    const i = ((y + oy) * m.sz + z + oz) * m.sx + x + ox;
+    layer0[(x * h + y) * l + z] = m.grid[i] >= 0 ? used.at(m.grid[i], m.shape ? m.shape[i] : 0) : AIR;
   }
   const root = n.comp({
     format_version: n.int(1),
@@ -46,23 +49,26 @@ export async function exportMcstructure(m, opts = {}) { return mcstructureBytes(
 
 // The build turned to face a player looking `fc`, in that player's frame: a core-layout model plus the
 // offset of its min corner from the player's block. Pre-rotating avoids /structure load's rotation pivot.
+// Half blocks (shape) turn with it: facing n, e, s, w is 0..3 quarter turns clockwise.
+const TURNS = { n: 0, e: 1, s: 2, w: 3 };
 export function facingModel(m, fc) {
   const c = [];
   for (const x of [0, m.sx - 1]) for (const z of [0, m.sz - 1]) c.push(worldOf(m, fc, x, 0, z));
   const min = [Math.min(...c.map(p => p[0])), 0, Math.min(...c.map(p => p[2]))];
   const sx = Math.max(...c.map(p => p[0])) - min[0] + 1, sz = Math.max(...c.map(p => p[2])) - min[2] + 1, sy = m.sy;
-  const grid = new Int16Array(sx * sy * sz).fill(-1);
+  const grid = new Int16Array(sx * sy * sz).fill(-1), shape = m.shape && new Uint8Array(grid.length);
   for (let y = 0; y < m.sy; y++) for (let z = 0; z < m.sz; z++) for (let x = 0; x < m.sx; x++) {
-    const b = m.grid[(y * m.sz + z) * m.sx + x];
+    const i = (y * m.sz + z) * m.sx + x, b = m.grid[i];
     if (b < 0) continue;
-    const [wx, , wz] = worldOf(m, fc, x, y, z);
-    grid[(y * sz + wz - min[2]) * sx + wx - min[0]] = b;
+    const [wx, , wz] = worldOf(m, fc, x, y, z), j = (y * sz + wz - min[2]) * sx + wx - min[0];
+    grid[j] = b;
+    if (shape) shape[j] = rotateShape(m.shape[i], TURNS[fc]);
   }
-  return { sx, sy, sz, grid, min };
+  return shape ? { sx, sy, sz, grid, shape, min } : { sx, sy, sz, grid, min };
 }
 
 export async function exportMcpack(m, { name = 'build', clearAir = false } = {}) {
-  const slug = buildSlug(m, name), used = usedBlocks(m);
+  const slug = buildSlug(m, name);
   // fresh every export, or the game refuses a re-import (getRandomValues also works on plain-http pages)
   const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
     const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
@@ -80,7 +86,7 @@ export async function exportMcpack(m, { name = 'build', clearAir = false } = {})
   const files = [{ name: 'manifest.json', data: JSON.stringify(manifest, null, 2) }];
   files.push({ name: `functions/blockshot/${slug}.mcfunction`, data: main });
   for (const fc of Object.keys(FACINGS)) {
-    const fm = facingModel(m, fc), lines = [];
+    const fm = facingModel(m, fc), lines = [], used = usedBlocks(fm); // per facing: stairs turn with the build
     tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
       const id = `${slug}_${fc}${k}`;
       files.push({ name: `structures/blockshot/${id}.mcstructure`, data: mcstructureBytes(fm, t, { clearAir, used, quarter: fc === 'e' || fc === 'w' }) });
