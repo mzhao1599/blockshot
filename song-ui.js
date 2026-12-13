@@ -133,7 +133,7 @@ export function mountSong({ slot }) {
     $('songHow').hidden = true;
     const mats = materials(m);
     $('songMats').innerHTML = mats.map(([it, k]) => `<li><i style="background:${COLOR[it] ?? '#888'}"></i><span>${esc(it)}</span><b>${k} <small>${stacks(k)}</small></b></li>`).join('')
-      + `<li><i style="background:#b61a05"></i><span>to craft them: redstone dust ${3 * (mats.find(r => r[0] === 'redstone repeater')?.[1] ?? 0) + (mats.find(r => r[0] === 'note block')?.[1] ?? 0)}<small>3 per repeater (with torches from 2 more), 1 per note block</small></span><b></b></li>`;
+      + `<li><i style="background:#b61a05"></i><span>to craft them: redstone dust ${3 * (mats.find(r => r[0] === 'redstone repeater')?.[1] ?? 0) + (mats.find(r => r[0] === 'note block')?.[1] ?? 0)}<small>3 per repeater (1, plus 1 in each of its 2 torches), 1 per note block</small></span><b></b></li>`;
     drawGuide();
   }
 

@@ -208,6 +208,8 @@ mountMuseum({
     return c.toDataURL('image/webp', 0.8);
   },
 });
+// ---------- w13-redstone hook: "Song -> note blocks" panel (all logic lives in song-ui.js), loaded after the photo flow ----------
+import('./song-ui.js').then(M => { window.blockshotSong = M.mountSong({ slot: $('slot-song') }); }); // test handle
 // ---------- share (share.js owns #slot-share) ----------
 mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) });
 

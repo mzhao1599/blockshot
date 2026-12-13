@@ -145,11 +145,9 @@ for c, cp in enumerate(X['copies']):
                 if (rel, BASE[ins] + note) in fam and ins not in fam[(rel, BASE[ins] + note)]: wrong_inst.append((rel, ins))
         missing, extra = want - got, got - want
         src = '' if not pitchless else f' ({pitchless} pitches from the export, not the game)'
-        verdict(not missing and not extra and not offgrid and not wrong_inst,
+        verdict(not missing and not extra and not offgrid and not wrong_inst and not pitchless,
                 f'{cp["case"]} {cp["spot"]} press {ph}: {sum(got.values())} notes over {max(t for t, _ in got)} ticks vs the .mid: '
                 f'missing {sorted(missing.elements())[:4]} extra {sorted(extra.elements())[:4]} off-grid {len(offgrid)} wrong-instrument {wrong_inst[:3]}{src}')
-        if JAVA or not pitchless:
-            pass
         rel = sorted((o[0][0] - t0, i) for i, o in enumerate(obs))
         if first is None: first = rel
         elif ph == 2: verdict(rel == first, f'{cp["case"]} {cp["spot"]}: second press plays exactly like the first')

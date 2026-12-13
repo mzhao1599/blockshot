@@ -203,7 +203,7 @@ const INST_RGB = id => EXTRA[id]?.rgb ?? pal(id)?.rgb ?? [150, 150, 150];
 export function viewModel(m) {
   const idx = id => (pal(id) ?? pal('smooth_stone')).i, grid = new Int16Array(m.grid.length).fill(-1), counts = new Map();
   m.grid.forEach((b, p) => { if (b >= 0) { const v = idx(m.blocks[b].view ?? 'smooth_stone'); grid[p] = v; counts.set(v, (counts.get(v) || 0) + 1); } });
-  return { sx: m.sx, sy: m.sy, sz: m.sz, grid, counts, total: [...counts.values()].reduce((a, b) => a + b, 0) };
+  return { sx: m.sx, sy: m.sy, sz: m.sz, grid, counts, total: [...counts.values()].reduce((a, b) => a + b, 0), lie: true }; // lie: framed from above (it is flat)
 }
 export function machineMesh(m) {
   const pos = [], col = [], uv = [], layerEnd = new Uint32Array(m.sy);

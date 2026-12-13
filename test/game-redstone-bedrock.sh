@@ -8,7 +8,8 @@
 # 3. test/redstone_check.py compares them with the song. GAME PASS / GAME FAIL.
 # Bedrock note pitch lives in block entity NBT that no command or script can read; see the report for the proxy.
 # Starting the server accepts Mojang's EULA, so this refuses to run unless ACCEPT_EULA=1.
-# usage: ACCEPT_EULA=1 [PORT=19145] [DATA=test-out/bds-data] [CMDS=<file> PACK=<dir>] test/game-redstone-bedrock.sh [workdir]
+# PY: a python with amulet-leveldb + nbtlib (pip) to read note pitches from the saved world; without them that check fails.
+# usage: ACCEPT_EULA=1 [PY=python3] [PORT=19145] [DATA=test-out/bds-data] [CMDS=<file> PACK=<dir>] test/game-redstone-bedrock.sh [workdir]
 #   CMDS (+ optional PACK, a behavior pack dir to add): skip steps 1-3 and only feed this command file (probes).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -70,4 +71,8 @@ wait_for 'BSDONE' 1800
 sleep 2
 log > "$W/log.txt"
 [ -n "${CMDS:-}" ] && exit 0
-python3 test/redstone_check.py bedrock "$W"
+# stop the server so it saves the world; the checker reads each note block's pitch from its block entity there
+printf 'stop\n' | send || true
+for _ in $(seq 90); do [ "$(docker inspect -f '{{.State.Running}}' "$C" 2>/dev/null)" = true ] || break; sleep 1; done
+log > "$W/log.txt"
+LDB="$WD/db" ${PY:-python3} test/redstone_check.py bedrock "$W"
