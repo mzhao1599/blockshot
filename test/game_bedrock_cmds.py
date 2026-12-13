@@ -12,7 +12,9 @@ import json, os, sys
 GAP, Y = 2, -60  # Bedrock superflat: grass top at -61, feet at -60
 # facing: forward (x,z), right (x,z), yaw
 FACE = {'n': ((0, -1), (1, 0), 180), 's': ((0, 1), (-1, 0), 0), 'e': ((1, 0), (0, 1), -90), 'w': ((-1, 0), (0, -1), 90)}
-SPOTS = ['console', 'n', 's', 'e', 'w']
+SPOTS = ['console', 'n', 's', 'e', 'w', 'mcs']  # mcs: the standalone .mcstructure, /structure load, faces south
+PREFILL = {'small', 'states'}  # box full of stone first: empty cells (structure void) must leave it alone
+MCS = {'small', 'states', 'air'}  # fit in a structure block (64 x 384 x 64)
 LINES_PER_FILE = 4000
 d, pack, cases = sys.argv[1], sys.argv[2], sys.argv[3:]
 
@@ -34,27 +36,35 @@ out = ['scoreboard objectives add bs dummy', 'gamerule maxcommandchainlength 100
 for ci, case in enumerate(cases):
     exp = json.load(open(f'{d}/{case}.json')); sx, sy, sz = exp['size']; slug = exp['slug']
     area, prep, place, check = [], [], [], []
+    if case in MCS:
+        os.makedirs(f'{pack}/structures/bscheck', exist_ok=True)
+        open(f'{pack}/structures/bscheck/{case}.mcstructure', 'wb').write(open(f'{d}/{case}.mcstructure', 'rb').read())
     for si, spot in enumerate(SPOTS):
+        if spot == 'mcs' and case not in MCS: continue
         X, Z = si * 300, ci * 300
         fc = 'n' if spot == 'console' else spot
-        (fx, fz), (rx, rz), yaw = FACE[fc]
+        (fx, fz), (rx, rz), yaw = FACE.get(fc, FACE['s'])
         want = {}
         for x, y, z, jn, bn, jp, bp in exp['vox']:
             fwd, lat = GAP + (sz - 1 - z), x - sx // 2
             if bp.get('pillar_axis') in ('x', 'z') and fc in 'ew':  # a log on its side turns with the build
                 bp = {**bp, 'pillar_axis': {'x': 'z', 'z': 'x'}[bp['pillar_axis']]}
+            if spot == 'mcs': want[(X + x, Y + y, Z + z)] = bn + states(bp); continue  # lower corner, no turn
             want[(X + fx * fwd + rx * lat, Y + y, Z + fz * fwd + rz * lat)] = bn + states(bp)
         xs = [p[0] for p in want] + [X]; zs = [p[2] for p in want] + [Z]
         area.append(f'tickingarea add {min(xs) - 2} {Y} {min(zs) - 2} {max(xs) + 2} {Y} {max(zs) + 2} bs{si}')
-        if exp['clearAir']:  # box full of stone first, so written air must clear it
-            corners = [(X + fx * (GAP + a) + rx * (b - sx // 2), Z + fz * (GAP + a) + rz * (b - sx // 2)) for a in (0, sz - 1) for b in (0, sx - 1)]
+        if exp['clearAir'] or case in PREFILL:  # box full of stone first: written air clears it, void leaves it
+            if spot == 'mcs': corners = [(X, Z), (X + sx - 1, Z + sz - 1)]
+            else: corners = [(X + fx * (GAP + a) + rx * (b - sx // 2), Z + fz * (GAP + a) + rz * (b - sx // 2)) for a in (0, sz - 1) for b in (0, sx - 1)]
             bx0, bx1 = min(c[0] for c in corners), max(c[0] for c in corners); bz0, bz1 = min(c[1] for c in corners), max(c[1] for c in corners)
             prep.append(f'fill {bx0} {Y} {bz0} {bx1} {Y + sy - 1} {bz1} minecraft:stone')
             for x in range(bx0, bx1 + 1):
                 for z in range(bz0, bz1 + 1):
                     for y in range(Y, Y + sy):
-                        want.setdefault((x, y, z), 'minecraft:air')
-        if spot == 'console':
+                        want.setdefault((x, y, z), 'minecraft:air' if exp['clearAir'] else 'minecraft:stone')
+        if spot == 'mcs':
+            place.append(f'structure load bscheck:{case} {X} {Y} {Z}')
+        elif spot == 'console':
             place.append(f'execute positioned {X} {Y} {Z} run function blockshot/{slug}')
         else:
             prep.append(f'summon armor_stand {X} {Y} {Z} {yaw} 0 minecraft:entity_spawned bs_{spot}')
@@ -72,8 +82,10 @@ for ci, case in enumerate(cases):
         check.append(f'scoreboard players add "ok:{case}:{spot}" bs 0')
         if case == 'palette' and spot == 'console':
             check += [f'testforblock {x} {y} {z} {name}' for (x, y, z), name in want.items()]
+            # test against a block that is surely wrong, so the log names what really sits there ("is Andesite")
+            check += [f'testforblock {x} {y} {z} minecraft:barrier' for (x, y, z) in want]
         print(f'EXPECT {case} {spot} {len(want)}', file=sys.stderr)
     out += [f'# case {case}'] + area + ['#WAIT 10'] + prep + ['#WAIT 3'] + place + ['#WAIT 5'] + check
-    out += [f'tickingarea remove bs{si}' for si in range(len(SPOTS))] + ['kill @e[type=armor_stand]']
+    out += [f'tickingarea remove {a.split()[-1]}' for a in area] + ['kill @e[type=armor_stand]']
 out += ['scoreboard players list *', 'scoreboard players list', 'scoreboard players set BSDONE bs 1']
 print('\n'.join(out))

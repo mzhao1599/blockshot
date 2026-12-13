@@ -7,7 +7,8 @@
 #
 # Starting the server accepts Mojang's EULA, so this refuses to run unless ACCEPT_EULA=1 is set by someone
 # allowed to accept it. The server binary is cached in $DATA (first run downloads it); the world is new each run.
-# usage: ACCEPT_EULA=1 [PORT=19140] [DATA=test-out/bds-data] [PHOTO=<jpg>] test/game-bedrock.sh [workdir]
+# BS_MUTATE=1 runs the negative control (bad ids + one shifted build); it must print GAME FAIL naming them.
+# usage: ACCEPT_EULA=1 [BS_MUTATE=1] [PORT=19140] [DATA=test-out/bds-data] [PHOTO=<jpg>] test/game-bedrock.sh [workdir]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PORT=${PORT:-19140}
@@ -36,6 +37,9 @@ for c in $CASES; do
   unzip -q "$W/exports/$c.mcpack" -d "$WD/behavior_packs/bs_$c"
   packs+=("$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["header"]["uuid"])' "$WD/behavior_packs/bs_$c/manifest.json")")
 done
+if [ -n "${BS_MUTATE:-}" ]; then  # negative control, with make-game's bad palette ids: move the east-facing small build 1 block
+  python3 -c 'import re,sys,glob; f=glob.glob(sys.argv[1]+"/functions/blockshot/*/e.mcfunction")[0]; s=open(f).read(); open(f,"w").write(re.sub(r"~(-?\d+)", lambda m: "~%d" % (int(m[1]) + 1), s, count=1))' "$WD/behavior_packs/bs_small"
+fi
 cp -R "$W/checkpack" "$WD/behavior_packs/bscheck"; packs+=(6b1f2a52-9d8e-4b4f-8f0e-3c1d6a7b0001)
 python3 -c 'import json,sys; print(json.dumps([{"pack_id": u, "version": [1, 0, 0]} for u in sys.argv[1:]]))' "${packs[@]}" > "$WD/world_behavior_packs.json"
 
@@ -48,7 +52,7 @@ trap cleanup EXIT
 
 log() { docker logs "$C" 2>&1; }
 wait_for() { # pattern, seconds
-  for _ in $(seq "$2"); do log | grep -q "$1" && return 0
+  for _ in $(seq "$2"); do log | grep "$1" >/dev/null && return 0
     [ "$(docker inspect -f '{{.State.Running}}' "$C" 2>/dev/null)" = true ] || { echo "server died"; log | tail -30; return 1; }; sleep 1; done
   echo "timeout waiting for $1"; log | tail -30; return 1
 }

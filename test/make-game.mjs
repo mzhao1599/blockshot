@@ -61,11 +61,17 @@ for (const [key, [m, opts]] of Object.entries(cases)) {
     const b = m.grid[(y * m.sz + z) * m.sx + x];
     if (b >= 0) { const B = BLOCKS[b]; vox.push([x, y, z, javaName(B), bedrockName(B), B.states?.java ?? {}, B.states?.bedrock ?? {}]); }
   }
+  // negative control for the game tests (BS_MUTATE=1): the files get a made-up id and two swapped ids,
+  // while the expected voxels above keep the real ones, so the game check must fail on exactly those
+  const mut = process.env.BS_MUTATE && key === 'palette' ? ['acacia_planks', 'andesite', 'calcite'].map(id => BLOCKS.find(b => b.id === id)) : null;
+  const unmut = mut?.map(b => b.bedrock);
+  if (mut) { mut[0].bedrock = 'not_a_block'; [mut[1].bedrock, mut[2].bedrock] = [unmut[2], unmut[1]]; }
   writeFileSync(`${out}/${key}.datapack.zip`, await exportDatapack(m, opts));
   writeFileSync(`${out}/${key}.mcpack`, await exportMcpack(m, opts));
   writeFileSync(`${out}/${key}.mcstructure`, await exportMcstructure(m, opts));
   writeFileSync(`${out}/${key}.json`, JSON.stringify({ size: [m.sx, m.sy, m.sz], slug: buildSlug(m, opts.name), clearAir: !!opts.clearAir, vox }));
   Object.assign(quartz, saved);
+  mut?.forEach((b, k) => { b.bedrock = unmut[k]; });
   summary[key] = [m.sx, m.sy, m.sz, m.total, datapackInfo(m, opts).command];
 }
 console.log(JSON.stringify(summary));
