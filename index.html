@@ -105,6 +105,10 @@ dialog#sheet::backdrop{background:#0009}
 #sheetGame,#sheetShare,#sheetSong{display:flex;flex-direction:column;gap:10px}
 #sheet[data-show=game] #sheetShare,#sheet[data-show=share] #sheetGame,#sheet:not([data-show=song]) #sheetSong,#sheet[data-show=song] #sheetGame,#sheet[data-show=song] #sheetShare{display:none}
 #sheet .ig-h{display:none}
+#sheet .ig-steps code{display:block;white-space:nowrap;overflow-x:auto;word-break:normal;padding:4px 6px;margin-top:4px}
+/* one orange action per state: while an example is on show it is "Your own photo", after that "Get it into Minecraft" */
+body.on-example:not(.song) #getIt{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+body.on-example:not(.song) .gal-row .own{background:var(--acc);color:var(--acc-ink)}
 #sheet .minor{font-size:14px;font-weight:600;color:var(--mute);margin:6px 0 -4px;border-top:1px solid var(--line);padding-top:12px}
 #sheet #dlGuide{background:var(--card);border-color:var(--edge);color:var(--ink)}
 /* below: shopping list, layer guide, how it works */
@@ -145,10 +149,10 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
       <label><input type="radio" name="topMode" value="photo" checked><span>Photo → build</span></label>
       <label><input type="radio" name="topMode" value="song"><span>Song → note blocks</span></label>
     </div>
-    <div id="view" aria-label="3D view of the build. Drag to spin it."><div id="stats"></div><div id="hint">drag to spin · scroll to zoom</div></div>
+    <div id="view" role="region" aria-label="3D view of the build. Drag to spin it."><div id="stats"></div><div id="hint">drag to spin · scroll to zoom</div></div>
     <div class="actions" id="actions">
       <button class="go big" id="getIt" aria-haspopup="dialog">⛏ Get it into Minecraft</button>
-      <button id="shareBtn" aria-haspopup="dialog">Share</button>
+      <button id="shareBtn" aria-haspopup="dialog">Share video</button>
       <button id="hearBtn" hidden>▶ Hear it</button>
     </div>
     <div id="status" role="status" aria-live="polite">Loading…</div>
@@ -236,7 +240,7 @@ footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center
 // Versioned module URLs (MODULES.md): bump VERSION on every deploy. Every module in MODULES loads as
 // name.js?v=VERSION through the import map below (the worker reads it from its own URL), so a page
 // never mixes files from two deploys. A module missing from MODULES loads unversioned: test/versions.mjs checks.
-const VERSION = '2026-12-13.3';
+const VERSION = '2026-12-13.4';
 const MODULES = ['app', 'core', 'palette', 'mesh', 'nbt', 'zip', 'export-common', 'export-java', 'export-bedrock', 'ingame', 'lock',
   'view3d', 'depth', 'cutout', 'live', 'gallery', 'guide', 'share', 'config',
   'shapes', 'modes', 'mapart', 'mapcolors', 'museum', 'export-museum', 'song', 'song-ui', 'redstone', 'export-redstone'];

@@ -89,7 +89,7 @@ const CSS = `
 .gal-row .own{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:88px;width:120px;padding:0 10px;background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;line-height:1.2;border:0}
 .gal-row .song span{background:#3a1d6ecc}
 .gal-row .own b{font-size:26px;line-height:1}
-.gal-credit{font-size:12px;color:var(--mute);margin:0 2px}
+.gal-credit{font-size:13px;color:var(--mute);margin:0 2px}
 .gal-credit a{color:inherit}
 @media(max-width:820px){.gal-row img{height:64px}.gal-row .own{height:68px;width:104px;font-size:14px}}
 `;

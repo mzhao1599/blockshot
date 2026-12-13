@@ -1,6 +1,6 @@
 // Headless-Chrome harness for the front page (no npm deps: Chrome DevTools Protocol over Node's WebSocket).
 //   node test/browser.mjs timing|warm <url> [runs]     first-paint marks (cache off | after one priming load), 375x812 phone + 1280x800 desktop
-//   node test/browser.mjs shots <url> <outdir>          screenshots of the proof states at both sizes
+//   PHOTO=<jpg> node test/browser.mjs shots <url> <outdir>   screenshots of the proof states at both sizes (PHOTO: own-photo build)
 //   node test/browser.mjs og <url> <out.png>            1200x630 social card from a real build render (our own renderer)
 //   node test/browser.mjs songthumb <url> <out.webp>    gallery thumbnail of the example song machine
 //   node test/browser.mjs model <url?probe> <out.json>   dump the model on show (for guide page counts)
@@ -83,7 +83,7 @@ async function timing(url, runs = 5, warm = false) { // warm: one priming load, 
         await page(c, url, size);
         await until(c, `performance.getEntriesByName('blockshot:first-frame').length > 0`);
         out[name].push(await ev(c, `(() => { const g = n => Math.round(performance.getEntriesByName(n)[0]?.startTime ?? -1);
-          return { port: location.port, fcp: g('first-contentful-paint'), firstBuild: g('blockshot:first-build'), firstFrame: g('blockshot:first-frame'), inner: innerWidth }; })()`));
+          return { port: location.port, fcp: g('first-contentful-paint'), firstBuild: g('blockshot:first-build'), firstFrame: g('blockshot:first-frame'), inner: innerWidth, build: performance.getEntriesByName('blockshot:build')[0]?.detail, buildStart: Math.round(performance.getEntriesByName('blockshot:build')[0]?.startTime ?? -1) }; })()`));
       } finally { await c.close(); }
     }
     const med = k => { const v = out[name].map(r => r[k]).sort((a, b) => a - b); return v[v.length >> 1]; };
@@ -104,7 +104,14 @@ async function shots(url, dir) {
       await until(c, ready); await settle(c);
       console.log(name, await ev(c, `({ port: location.port, inner: innerWidth })`));
       await shot(c, join(dir, `${name}-1-first-screen.png`));
-      // after a build: the example build is on show; scroll to the action bar
+      // after a build: the visitor's own photo (PHOTO=<jpg>) through the real file input, depth + cutout models included
+      if (process.env.PHOTO) {
+        await c.send('DOM.enable');
+        const { root } = await c.send('DOM.getDocument'), { nodeId } = await c.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
+        await c.send('DOM.setFileInputFiles', { nodeId, files: [process.env.PHOTO] });
+        await until(c, `/statue\.|whole scene\.|could not/i.test(document.getElementById('status').textContent)`, 180000); await settle(c);
+        console.log(name, await ev(c, `document.getElementById('status').textContent + ' | ' + document.getElementById('stats').textContent`));
+      }
       await ev(c, `document.getElementById('actions').scrollIntoView({ block: 'end' })`); await settle(c);
       await shot(c, join(dir, `${name}-2-after-build.png`));
       await ev(c, `scrollTo(0, 0)`);

@@ -190,7 +190,7 @@ async function useImage(src) {
   S.title = null; // w11-museum: own photo, the museum sign gets a default title
   share.setReady(false);
   validFrom = jobs + 1; // results for the old photo are dropped
-  $('thumb').src = src; S.exampleId = null; strip.select(null); $('shareWhat') && ($('shareWhat').value = '');
+  $('thumb').src = src; S.exampleId = null; document.body.classList.remove('on-example'); strip.select(null); $('shareWhat') && ($('shareWhat').value = '');
   setTop('photo');
   if (S.exampleMode) { S.exampleMode = false; setMode('statue'); } // an example's mode is not the visitor's choice
   status('Flat preview ready. Adding depth…');
@@ -245,8 +245,14 @@ mountMuseum({
 });
 // ---------- w13-redstone hook: "Song -> note blocks" (all logic lives in song-ui.js), loaded after the photo flow ----------
 // Song mode shares the main 3D view; its downloads live in the export sheet and its build guide below.
-const songReady = import('./song-ui.js').then(M => (window.blockshotSong = M.mountSong({ // test handle
-  slot: $('slot-song'), view, stats: $('stats'), sheet: $('sheetSong'), below: $('songBelow') })));
+// Loaded after the first frame (or on the first switch to song mode), so it never competes with first paint.
+let songP = null;
+const songReady = () => songP ??= import('./song-ui.js').then(M => {
+  const api = window.blockshotSong = M.mountSong({ slot: $('slot-song'), view, stats: $('stats'), sheet: $('sheetSong'), below: $('songBelow') }); // test handle
+  new MutationObserver(() => { $('hearBtn').textContent = $('songStop').disabled ? '▶ Hear it' : '■ Stop'; })
+    .observe($('songStop'), { attributes: true, attributeFilter: ['disabled'] });
+  return api;
+});
 // ---------- share (share.js owns #slot-share) ----------
 const share = mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) }); // setReady: off until the build has depth
 
@@ -456,6 +462,8 @@ labels();
 // ---------- w5c: top switch (photo / song), export sheet, action bar ----------
 // Song mode shows the note-block machine in the main view: photo builds wait (rebuild() returns, replies are
 // dropped), the layer cut is lifted, and the photo-only actions (share) are hidden; leaving rebuilds the photo.
+const HERO = { photo: [document.querySelector('h1').textContent, document.querySelector('header .sub').innerHTML],
+  song: ['Your song, played by note blocks', 'Pick a song, hear it, and place a redstone machine in your world with one command. Press its button and it plays. Java or Bedrock, no mods, free.'] };
 async function setTop(v) {
   const song = v === 'song';
   document.querySelector(`[name=topMode][value=${v}]`).checked = true;
@@ -465,11 +473,12 @@ async function setTop(v) {
   S.song = song;
   $('photoPanel').hidden = $('photoBelow').hidden = song;
   $('songPanel').hidden = $('songBelow').hidden = !song;
-  $('shareBtn').hidden = song; $('hearBtn').hidden = !song;
+  $('shareBtn').hidden = song; $('hearBtn').hidden = !song; document.body.classList.toggle('song', song);
+  const [h1, sub] = HERO[song ? 'song' : 'photo']; document.querySelector('h1').textContent = h1; document.querySelector('header .sub').innerHTML = sub;
   if (song) { S.photoStatus = $('status').textContent; status('Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.'); }
   else if (S.photoStatus) status(S.photoStatus);
   view.resetFraming();
-  const api = await songReady;
+  const api = await songReady();
   if (S.song !== song) return; // switched again meanwhile
   if (song) { view.setLayer(Infinity); api.activate(); }
   else { api.deactivate(); view.setLayer(S.layer); rebuild(); }
@@ -490,8 +499,6 @@ $('shareBtn').addEventListener('click', () => {
 });
 $('sheetX').addEventListener('click', () => sheet.close());
 $('hearBtn').addEventListener('click', () => $($('songStop').disabled ? 'songPlay' : 'songStop').click());
-songReady.then(() => new MutationObserver(() => { $('hearBtn').textContent = $('songStop').disabled ? '▶ Hear it' : '■ Stop'; })
-  .observe($('songStop'), { attributes: true, attributeFilter: ['disabled'] }));
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); }); // a tap on the backdrop closes it
 $('guideRow').addEventListener('click', e => { if (e.target.closest('#dlGuide')) sheet.close(); }, true); // the guide opens its own full-page view
 $('sheetGame').prepend($('dlMap'), $('mapHow')); // map art: the grid-snapping datapack leads the sheet
@@ -508,6 +515,7 @@ function firstBuild() {
     off();
     performance.mark('blockshot:first-frame');
     performance.mark('blockshot:model-policy', { detail: lazyOnly ? 'on-demand' : 'idle' });
+    setTimeout(songReady, 300); // w5c: song mode's code, after first paint
     if (!lazyOnly) depthModel.preloadWhenIdle();
   });
 }
@@ -529,10 +537,11 @@ async function showExample(item) {
     setMode(item.mode || (mask ? 'statue' : 'relief')); S.exampleMode = true;
     showCut();
     S.title = item.title; // w11-museum: sign title
+    document.body.classList.add('on-example'); // an example on show: "Your own photo" is the orange action
     if ($('shareWhat')) $('shareWhat').value = item.what || '';
     validFrom = jobs + 1;
     $('thumb').removeAttribute('src');
-    status(`Example: ${item.title}. Drag to spin it, or try your own photo.`); prog(0);
+    status('Drag to spin it. Tap “Your own photo” to make one of yours.'); prog(0);
     rebuild();
   } catch (e) {
     console.error(e);
