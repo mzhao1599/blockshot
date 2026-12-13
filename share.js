@@ -245,14 +245,18 @@ export function mountShare(slot, { view, get }) {
     const t0 = performance.now();
     try {
       await Promise.all(['700 80px "Pixelify Sans"', '600 40px Inter'].map(f => document.fonts.load(f)));
-      const c0 = performance.now();
-      const clip = await makeClip(view, img, m, title, f => { fill.style.width = (f * 92).toFixed(1) + '%'; msg(`Making your clip… ${Math.round(f * 100)}%`); });
-      performance.measure('blockshot:clip', { start: c0, detail: { type: clip.type, bytes: clip.size } });
-      msg('Making your cards…');
-      const wideCard = await card(view, img, m, title, 1200, 630);
-      fill.style.width = '96%';
-      const tallCard = await card(view, img, m, title, 1080, 1350);
-      fill.style.width = '100%';
+      // one hold over clip and cards, so a slider move or new photo meanwhile can't mix two builds
+      const [clip, wideCard, tallCard] = await view.hold(async () => {
+        const c0 = performance.now();
+        const clip = await makeClip(view, img, m, title, f => { fill.style.width = (f * 92).toFixed(1) + '%'; msg(`Making your clip… ${Math.round(f * 100)}%`); });
+        performance.measure('blockshot:clip', { start: c0, detail: { type: clip.type, bytes: clip.size } });
+        msg('Making your cards…');
+        const wide = await card(view, img, m, title, 1200, 630);
+        fill.style.width = '96%';
+        const tall = await card(view, img, m, title, 1080, 1350);
+        fill.style.width = '100%';
+        return [clip, wide, tall];
+      });
       const type = clip.type.split(';')[0], ext = type === 'video/mp4' ? 'mp4' : 'webm'; // share sheets match bare types
       files = [new File([clip], `blockshot-build.${ext}`, { type }),
         new File([wideCard], 'blockshot-card-wide.png', { type: 'image/png' }),

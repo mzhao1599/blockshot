@@ -100,15 +100,27 @@ export function createView(el) {
   // Renders on its own hidden canvas, so the live view only freezes (no resize flash).
   // Calls onFrame(canvas, i, n) after each render (await-able; read the canvas before the
   // first await); without it returns ImageBitmaps.
-  let cap3d = null, capturing = false, pending = null;
-  async function capture({ width = 720, height = 720, fps = 30, seconds = 6, path = 'swing', background, onFrame } = {}) {
+  let cap3d = null, holds = 0, pending = null;
+  // Freeze the build for fn's whole run (one capture or several in a row): the live view pauses,
+  // and setModel/setLayer from the page wait until the last hold ends, then apply.
+  async function hold(fn) {
+    holds++; paused = true;
+    try { return await fn(); } finally {
+      if (!--holds) {
+        if (pending) { const p = pending; pending = null; setModel(...p); } // a model that landed meanwhile
+        setLayer(want); // the user's layer, even if the slider moved meanwhile
+        paused = false;
+      }
+    }
+  }
+  const capture = opts => hold(() => shoot(opts));
+  async function shoot({ width = 720, height = 720, fps = 30, seconds = 6, path = 'swing', background, onFrame } = {}) {
     if (!m) return [];
     const n = Math.round(fps * seconds), out = [];
     cap3d ||= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     const r3 = cap3d, cam = new THREE.PerspectiveCamera(camera.fov, width / height, 0.1, 5000);
     const sky = scene.background;
     if (background) scene.background = new THREE.Color(background);
-    paused = capturing = true; // setModel/setLayer from the page wait until the capture ends
     try {
       r3.setPixelRatio(1); r3.setSize(width, height, false);
       // same framing rule as frame(), but for this aspect
@@ -134,19 +146,15 @@ export function createView(el) {
         else out.push(await createImageBitmap(r3.domElement));
       }
     } finally {
-      capturing = false;
-      if (pending) { const p = pending; pending = null; setModel(...p); } // a model that landed meanwhile
-      setLayer(want); // the user's layer, even if the slider moved meanwhile
       if (background) scene.background = sky;
-      paused = false;
     }
     return out;
   }
 
   return {
-    renderer, frame, capture,
-    setModel(...a) { if (capturing) pending = a; else setModel(...a); },
-    setLayer(n) { want = n; if (!capturing) setLayer(n); },
+    renderer, frame, capture, hold,
+    setModel(...a) { if (holds) pending = a; else setModel(...a); },
+    setLayer(n) { want = n; if (!holds) setLayer(n); },
     resetFraming() { framedFor = ''; },
     stream: fps => renderer.domElement.captureStream(fps), // live canvas stream (MediaRecorder input)
     onFrame(f) { hooks.add(f); return () => hooks.delete(f); },

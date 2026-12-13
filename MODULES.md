@@ -57,6 +57,7 @@ Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job r
 - `view.setLayer(n)` – show layers 1..n (draw range + cap; no re-mesh).
 - `view.frame()` – put the camera in front of the build. `view.resetFraming()` – re-frame on the next model (new photo).
 - `view.capture({ width, height, fps, seconds, path: 'swing'|'reveal'|fn, background?, onFrame })` – renders a camera path at a fixed size, frame by frame, on its own hidden canvas (the live view just freezes), then restores the user's layer. `background` (CSS color) replaces the sky for this capture only. `path(k, i, n) -> { angle, layer, zoom? }` gives the camera angle in radians from straight-on front, the share of layers shown (0..1, 0 = none) and an optional zoom (>1 = closer) per frame, `k = i/(n-1)`. `onFrame(canvas, i, n)` is awaited after each render (draw it, make a `VideoFrame`, etc.; read the canvas before your first `await`); without it, returns an array of `ImageBitmap`.
+- `view.hold(async fn)` – freezes the build while `fn` runs (several captures in a row): `setModel`/`setLayer` calls meanwhile are kept and applied when the last hold ends. `capture` holds on its own.
 - `view.stream(fps)` – `canvas.captureStream(fps)` of the live view.
 - `view.onFrame(fn)` – called after every live render with the canvas; returns an unsubscribe function.
 - `view.renderer` – the `THREE.WebGLRenderer` (`view.renderer.domElement` is the canvas).
