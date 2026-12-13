@@ -21,6 +21,7 @@ const prog = f => { $('prog').style.width = (f * 100).toFixed(1) + '%'; };
 // W16: the worker boots (fetches and runs its modules) while the page paints, then builds the first example
 const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION (MODULES.md)
 // w5c: let the page paint before the 3D view and the example start. W16: the prebaked first build (index.html preloads it)
+let view = null, share = null; // created at the end of this module (W16)
 const [firstJob] = await Promise.all([gallery.firstJob, new Promise(r => requestAnimationFrame(() => setTimeout(r)))]);
 
 // ---------- shopping list + layer guide ----------
@@ -106,6 +107,7 @@ function send(rgba, W, H, depth) {
   });
 }
 worker.onmessage = ({ data: r }) => {
+  if (!view) return; // createView threw (no WebGL): its message stays in #status
   if (r.id !== inFlight) return;
   inFlight = 0;
   if (r.pal && r.pal !== PALETTE_SIG) { stopped = true; status(STOPPED); return; } // the worker holds another deploy's block list
@@ -586,7 +588,7 @@ $('file').addEventListener('click', () => { if (!net.saveData) depthModel.ensure
 if (firstJob) sendJob(gallery.ITEMS[0], firstJob);
 // W16: the 3D view starts last. WebGL start-up is the longest step before the first frame, and the worker builds the
 // first example meanwhile. Nothing above calls into view or share while the module runs (only from events, later).
-const view = createView($('view'));
-const share = mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) }); // setReady: off until the build has depth
+view = createView($('view'));
+share = mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) }); // setReady: off until the build has depth
 if (probe) window.__bs = { view, S }; // proof probe hook
 showExample(gallery.ITEMS[0], firstJob); // firstJob null (no file, or it doesn't match the item) = the normal load

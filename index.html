@@ -138,8 +138,9 @@ h2{font:700 24px/1.1 'Pixelify Sans',Inter,sans-serif;margin:0 0 10px}
 body.song .for-photo,body:not(.song) .for-song{display:none} /* the header follows the top switch */
 footer{font-size:13px;color:var(--mute);padding:20px 16px 40px;text-align:center}
 /* W16: sections below the first screen skip layout and paint until scrolled near (phones: the panel is below the 3D view) */
-#slot-below>section,#how,footer{content-visibility:auto;contain-intrinsic-size:auto 700px}
-@media(max-width:820px){main.app>aside{content-visibility:auto;contain-intrinsic-size:auto 900px}}
+/* placeholder heights = the measured ones (bulldog), so the page height barely changes when they render */
+#slot-below>section,#how{content-visibility:auto;contain-intrinsic-size:auto 600px}#how{contain-intrinsic-size:auto 440px}
+@media(max-width:820px){main.app>aside{content-visibility:auto;contain-intrinsic-size:auto 780px}#slot-below>section{contain-intrinsic-size:auto 1000px}#how{contain-intrinsic-size:auto 1100px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
