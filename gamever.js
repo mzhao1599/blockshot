@@ -8,7 +8,7 @@ import { available } from './palette.js';
 
 // Labels say "X or newer": a build for a bucket loads on its oldest version and every later one (w17: finding 1).
 export const TARGETS = {
-  'java-1.20': { label: 'Java 1.20 or newer (works on all)', java: '1.20.1' },
+  'java-1.20': { label: 'Java 1.20.1 or newer (most compatible)', java: '1.20.1' },
   'java-1.21': { label: 'Java 1.21 or newer', java: '1.21' },
   'java-26': { label: 'Java 26.3 or newer (smoothest edges)', java: '26.3' },
   bedrock: { label: 'Bedrock (phone, Windows, console)', java: '26.3', bedrock: true },

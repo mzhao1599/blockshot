@@ -17,10 +17,7 @@ import { lock } from './lock.js'; // w17: export buttons wait for a rebuild for 
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
-const status = t => { // a dead builder outranks every other message. w17: in song mode a photo message is kept for the way back
-  t = stopped ? STOPPED : t;
-  if (S.song) S.photoStatus = t; else $('status').textContent = t;
-};
+const status = t => { $('status').textContent = stopped ? STOPPED : t; }; // a dead builder outranks every other message
 const prog = f => { $('prog').style.width = (f * 100).toFixed(1) + '%'; };
 await new Promise(r => requestAnimationFrame(() => setTimeout(r))); // w5c: let the page paint before the 3D view and the example start
 const view = createView($('view'));
@@ -224,9 +221,8 @@ drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 // a photo dropped anywhere on the page is used (the browser would otherwise open it and leave the page)
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
 addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
-const anyFile = f => { if (!f) return; if (S.song) songReady().then(api => api.useFile(f), console.error); else useFile(f); }; // w17: a song dropped in song mode is a song
-addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); anyFile(e.dataTransfer.files[0]); });
-addEventListener('paste', e => anyFile([...(e.clipboardData?.files || [])][0]));
+addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); drop.classList.remove('over'); useFile(e.dataTransfer.files[0]); });
+addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])][0]; if (f) useFile(f); });
 
 // ---------- export (ingame.js owns the buttons and install steps) ----------
 // w17: the game pick is in the sheet. A new pick rebuilds; until that build is in, the downloads wait (a tap meanwhile
@@ -238,7 +234,6 @@ function syncExport() {
   const busy = !!S.m && S.m.target !== $('mcver').value && !!(inFlight || dirty);
   ig.refresh(busy); lock($('dlMap'), 'retarget', busy);
 }
-const saveBytes = saveFile; // w10-modes: the map-art download
 
 // ---------- w12-guide hook: printable survival guide button (all logic lives in guide.js) ----------
 mountGuide({
@@ -263,11 +258,10 @@ mountMuseum({
 // Song mode shares the main 3D view; its downloads live in the export sheet and its build guide below.
 // Loaded after the first frame (or on the first switch to song mode), so it never competes with first paint.
 let songP = null;
-const songReady = () => songP ??= import('./song-ui.js').catch(e => { songP = null; throw e; }).then(M => { // w17: a failed load is retried next time
+const songReady = () => songP ??= import('./song-ui.js').then(M => {
   const api = window.blockshotSong = M.mountSong({ slot: $('slot-song'), view, stats: $('stats'), sheet: $('sheetSong'), below: $('songBelow') }); // test handle
   new MutationObserver(() => { $('hearBtn').textContent = $('songStop').disabled ? '▶ Hear it' : '■ Stop'; })
     .observe($('songStop'), { attributes: true, attributeFilter: ['disabled'] });
-  $('hearBtn').disabled = false; // w17: off until the song controls exist
   return api;
 });
 // ---------- share (share.js owns #slot-share) ----------
@@ -387,11 +381,12 @@ if (probe) window.__bs = { view, S }; // proof probe hook
 // Statue and Relief are the w3 builds (#statue is set from here); Mural, Ground and Map art are flat.
 // Map art also shows exactly what the in-game map will show and downloads a datapack that snaps to the map grid.
 S.mode = 'statue';
-const LABELS = { statue: '🗿 Statue', relief: '🖼 Wall relief', mural: '▦ Mural', ground: '⬚ Floor', map: '🗺 Map art' }; // names on the picker
+const LABELS = Object.fromEntries(Object.entries({ statue: ['🗿', 'Statue'], relief: ['🖼', 'Wall relief'], mural: ['▦', 'Mural'], ground: ['⬚', 'Floor'], map: ['🗺', 'Map art'] })
+  .map(([k, [e, t]]) => [k, `<span aria-hidden="true">${e}</span> ${t}`])); // names on the picker; w17: screen readers skip the emoji
 document.head.insertAdjacentHTML('beforeend', `<style>
 .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .modes input{position:absolute;opacity:0;pointer-events:none}
-.modes span{display:block;text-align:center;font-weight:600;padding:9px 8px;border:1px solid var(--edge,var(--line));border-radius:8px;background:var(--card);cursor:pointer;white-space:nowrap}
+.modes input+span{display:block;text-align:center;font-weight:600;padding:9px 8px;border:1px solid var(--edge,var(--line));border-radius:8px;background:var(--card);cursor:pointer;white-space:nowrap}
 .modes input:checked+span{background:var(--acc);border-color:var(--acc);color:#1b0d00}
 .modes input:disabled+span{opacity:.45;cursor:default}
 #mapView{width:100%;image-rendering:pixelated;border-radius:6px;margin-top:6px;background:#000}
@@ -469,7 +464,7 @@ function drawMap(bytes) {
   if (probe) window.__map = bytes; // proof probe hook
 }
 $('dlMap').addEventListener('click', async () => {
-  if (S.m && S.mode === 'map') saveBytes(await mapDatapack(S.m), mapInfo(S.m).file);
+  if (S.m && S.mode === 'map') saveFile(await mapDatapack(S.m), mapInfo(S.m).file);
 });
 syncModes();
 // ---------- end w10-modes ----------
@@ -484,22 +479,18 @@ async function setTop(v) {
   document.querySelector(`[name=topMode][value=${v}]`).checked = true;
   if (song === !!S.song) return;
   strip.select(song ? 'song' : S.exampleId);
-  // w17: the new state is set before any await, so a switch back while the live mirror stops is not lost (finding 9)
-  if (song) { S.photoStatus = $('status').textContent; S.photoStats = $('stats').textContent; }
+  if (song && live.on) await liveApi.stop();
   S.song = song;
   $('photoPanel').hidden = $('photoBelow').hidden = song;
   $('songPanel').hidden = $('songBelow').hidden = !song;
   $('shareBtn').hidden = song; $('hearBtn').hidden = !song; document.body.classList.toggle('song', song);
-  // photo messages that came during song mode were kept in S.photoStatus (status()); the newest one shows on the way back
-  $('status').textContent = song ? 'Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.' : S.photoStatus || '';
+  if (song) { S.photoStatus = $('status').textContent; S.photoStats = $('stats').textContent; status('Tap ▶ Hear it, then “Get it into Minecraft”. In the game, press the button on the front of the machine.'); }
+  else if (S.photoStatus) status(S.photoStatus);
   view.resetFraming();
-  if (song && live.on) await liveApi.stop();
-  let api = null;
-  try { api = await songReady(); } catch (e) { console.error(e); }
+  const api = await songReady();
   if (S.song !== song) return; // switched again meanwhile
-  if (song && !api) { await setTop('photo'); $('status').textContent = 'Song mode could not load (a file did not download). Check your connection, then tap Song again.'; return; }
   if (song) { view.setLayer(Infinity); api.activate(); }
-  else { api?.deactivate(); if (S.stale || !S.m) { S.stale = false; rebuild(); } else { view.setModel(S.m, S.mesh); $('stats').textContent = S.photoStats; } view.setLayer(S.layer); } // nothing changed meanwhile: show the last build again
+  else { api.deactivate(); if (S.stale || !S.m) { S.stale = false; rebuild(); } else { view.setModel(S.m, S.mesh); $('stats').textContent = S.photoStats; } view.setLayer(S.layer); } // nothing changed meanwhile: show the last build again
 }
 for (const r of document.querySelectorAll('[name=topMode]')) r.addEventListener('change', () => setTop(r.value));
 const sheet = $('sheet');
@@ -516,7 +507,7 @@ $('shareBtn').addEventListener('click', () => {
   if (!go.disabled && sheet.querySelector('#shareOut').style.display === 'none') go.click(); // one tap: the clip starts at once
 });
 $('sheetX').addEventListener('click', () => sheet.close());
-$('hearBtn').addEventListener('click', () => { const stop = $('songStop'); if (stop) $(stop.disabled ? 'songPlay' : 'songStop').click(); }); // w17: no-op until song-ui is mounted
+$('hearBtn').addEventListener('click', () => $($('songStop').disabled ? 'songPlay' : 'songStop').click());
 sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); }); // a tap on the backdrop closes it
 $('guideRow').addEventListener('click', e => { if (e.target.closest('#dlGuide')) sheet.close(); }, true); // the guide opens its own full-page view
 $('slot-export').prepend($('dlMap'), $('mapHow')); // map art: the grid-snapping datapack leads the sheet. w17: inside #slot-export, so the live mirror's lock covers it
