@@ -2,6 +2,7 @@
 // Message shapes are documented in MODULES.md.
 import { BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, cleanMask, smoothDepth, removeIslands, normalizeDepth, resample } from './core.js';
 import { meshModel, shadeTable } from './mesh.js';
+import { buildMode } from './modes.js'; // w10-modes
 
 const table = shadeTable(BLOCKS);
 // Per photo + size + mask: cleaned mask, smoothed depth, statue body shape. Sliders reuse it.
@@ -28,9 +29,11 @@ function prep(rgba, W, H, d, alpha, opts) {
 function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
   try {
     const t0 = performance.now();
-    const pre = prep(rgba, W, H, dsrc, alpha, opts), { mask, depth: nd } = pre;
-    let model;
-    if (opts.subject && opts.statue) {
+    let model, map = null;
+    // w10-modes: map art takes the whole picture at map size (no mask, no island removal: every pixel counts)
+    if (opts.mode === 'map') ({ model, map } = buildMode('map', { rgba, w: W, h: H, opts }));
+    const pre = model ? null : prep(rgba, W, H, dsrc, alpha, opts), { mask, depth: nd } = pre || {};
+    if (model) { /* map art: built above */ } else if (opts.subject && opts.statue) {
       const shape = pre.shape || (pre.shape = inflate(mask, W, H));
       const blocks = matchBlocks(rgba, mask, W, H, opts.palette, opts.dither);
       const flat = opts.dither > 0 ? matchBlocks(rgba, mask, W, H, opts.palette, 0) : blocks;
@@ -41,15 +44,18 @@ function run({ id, rgba, w: W, h: H, depth: dsrc, alpha, opts }) {
       const depth = nd || new Float32Array(W * H).fill(1);
       const cut = nd && !opts.subject ? opts.cut : 0;
       for (let p = 0; p < W * H; p++) if (depth[p] < cut) keep[p] = 0;
-      const blocks = matchBlocks(rgba, keep, W, H, opts.palette, opts.dither);
-      model = voxelize({ blocks, depth, alpha: keep.map(v => v * 255), w: W, h: H, maxDepth: nd ? opts.maxDepth : 0, cutoff: cut, solid: opts.solid });
+      if (opts.mode === 'mural' || opts.mode === 'ground') model = buildMode(opts.mode, { rgba, keep, w: W, h: H, opts }).model; // w10-modes
+      else {
+        const blocks = matchBlocks(rgba, keep, W, H, opts.palette, opts.dither);
+        model = voxelize({ blocks, depth, alpha: keep.map(v => v * 255), w: W, h: H, maxDepth: nd ? opts.maxDepth : 0, cutoff: cut, solid: opts.solid });
+      }
     }
-    removeIslands(model);
+    if (!map) removeIslands(model);
     const t1 = performance.now();
     const mesh = meshModel(model, table);
     const t2 = performance.now();
     const ms = { model: t1 - t0, mesh: t2 - t1 };
-    self.postMessage({ id, model, mesh, ms },
+    self.postMessage({ id, model, mesh, ms, map },
       [model.grid.buffer, mesh.pos.buffer, mesh.col.buffer, mesh.uv.buffer, mesh.idx.buffer, mesh.layerEnd.buffer]);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.stack || err) });
