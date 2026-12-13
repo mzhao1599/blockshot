@@ -49,7 +49,7 @@ for ci, case in enumerate(cases):
         expect += len(want)
 # Physical probe (where the half really is, not just the state's name): armor stands dropped on the high and
 # low quarter of lone oak stairs (each facing, upright) and on slabs; a stand on a low part stands 0.5 up, so the
-# grass under the stair is 0.75 below its feet; on a high part the stair itself is. Small stands (0.25 wide) clear the step edge; a full one (0.5) touched it and once landed on the high part.
+# block under the stair is 0.75 below its feet; on a high part the stair itself is. Small stands (0.25 wide) clear the step edge; a full one (0.5) touched it and once landed on the high part.
 PX, PZ = -100, -100
 load.append(f'forceload add {PX - 16} {PZ - 16} {PX + 40} {PZ + 16}')
 for k, (block, parts) in enumerate([(f'oak_stairs[facing={f},half=bottom]', [(dx * 0.25, dz * 0.25, True), (-dx * 0.25, -dz * 0.25, False)])
@@ -61,9 +61,12 @@ for k, (block, parts) in enumerate([(f'oak_stairs[facing={f},half=bottom]', [(dx
     for j, (ox, oz, high) in enumerate(parts):
         tag = f'bsp{k}_{j}'
         place.append(f'summon minecraft:armor_stand {x + 0.5 + ox} {Y + 1.5} {PZ + 0.5 + oz} {{Tags:["{tag}"],Invisible:1b,Small:1b}}')
-        want = 'minecraft:' + block.split('[')[0] if high else 'minecraft:grass_block'
-        check.append(f'execute as @e[type=minecraft:armor_stand,tag={tag}] at @s if block ~ ~-0.75 ~ {want} run scoreboard players add ok bs 1')
-        check.append(f'execute as @e[type=minecraft:armor_stand,tag={tag}] at @s unless block ~ ~-0.75 ~ {want} run say BSFAIL probe {block} {"high" if high else "low"} part')
+        # high: the half block itself is 0.75 below the feet; low: something else is (grass, or dirt once the
+        # half block's shade turns the grass under it to dirt on a random tick)
+        me, other = ('if', 'unless') if high else ('unless', 'if')
+        check.append(f'execute as @e[type=minecraft:armor_stand,tag={tag}] at @s {me} block ~ ~-0.75 ~ minecraft:{block.split("[")[0]} run scoreboard players add ok bs 1')
+        check.append(f'execute as @e[type=minecraft:armor_stand,tag={tag}] at @s {other} block ~ ~-0.75 ~ minecraft:{block.split("[")[0]} run say BSFAIL probe {block} {"high" if high else "low"} part')
+        check.append(f'data get entity @e[type=minecraft:armor_stand,tag={tag},limit=1] Pos')  # where it came to rest, in the log
         expect += 1
 # forceloaded chunks load over the next ticks: the shell pauses at each #WAIT
 print('\n'.join(out + load)); print('#WAIT'); print('\n'.join(place)); print('#WAIT'); print('\n'.join(check + ['scoreboard players get ok bs', 'say BSDONE']))
