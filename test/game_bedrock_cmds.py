@@ -66,7 +66,8 @@ for ci, case in enumerate(cases):
     for spot in (['n', 's', 'e', 'w', 'console'] if museum else SPOTS):
         si = SPOTS.index(spot)
         if spot == 'mcs' and case not in MCS: continue
-        X, Z = si * 300, ci * 300 + (5000 if museum else 0)
+        # w5b-infra: spots far enough apart that a long build facing e and the next spot's facing w never overlap (halves is 204 deep)
+        X, Z = si * max(300, 2 * (GAP + max(sx, sz)) + 40), ci * 300 + (5000 if museum else 0)
         fc = 'n' if spot == 'console' else spot
         (fx, fz), (rx, rz), yaw = FACE.get(fc, FACE['s'])
         want = {}
