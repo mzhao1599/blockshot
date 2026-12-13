@@ -19,11 +19,11 @@ export const LOW = 0, NORMAL = 1, HIGH = 2; // brightness ids in the map's color
 // Map colors the palette preset can make: one block per map color (survival-cheap first, then the
 // flattest texture, so the block list stays short). -> [{ color, block, shades: [[r,g,b] x3] }]
 export function mapColors(paletteKey) {
-  const best = new Map();
+  const best = new Map(), ok = PALETTES[paletteKey].ok, rank = x => (x.tag === 'c' ? 0 : 1) * 10 + x.noise;
   for (const b of BLOCKS) {
     const c = BLOCK_MAP_COLOR[b.id];
-    if (!c || !PALETTES[paletteKey].ok(b)) continue;
-    const o = best.get(c), rank = x => (x.tag === 'c' ? 0 : 1) * 10 + x.noise;
+    if (!c || !ok(b)) continue;
+    const o = best.get(c);
     if (!o || rank(b) < rank(o)) best.set(c, b);
   }
   return [...best].sort((a, b) => a[0] - b[0]).map(([color, b]) => ({

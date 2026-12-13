@@ -18,22 +18,19 @@ const PRESETS = {
 };
 // A plain preset key ('cheap') only offers blocks that exist in Java 1.20.1 (see available()).
 const narrow = (k, t = '1.20.1') => ({ label: PRESETS[k].label, ok: b => PRESETS[k].ok(b) && blockOk(t, b) && !UNSTABLE.has(b.id) });
-// w15-bedrock-modes: a '<preset>@<target>' key also resolves on first read. The worker loads core.js?v=..., but
-// modes.js, mapart.js and shapes.js import plain ./core.js, a second copy of this module, so a key registered by
-// paletteFor in one copy must still work in the other (map art, mural, ground and half blocks read it there).
+// w15-bedrock-modes: a '<preset>@<target>' key resolves on first read, in any copy of this module. In dev the worker
+// loads core.js?v=... while modes.js, mapart.js and shapes.js import plain ./core.js (a second copy), so a key that
+// paletteFor registered in one copy must still work in the other. (A release serves r/<VERSION>/ with no ?v: one copy.)
+const resolve = (o, k) => { const [p, t] = k.split('@'); return PRESETS[p] && !t.includes(':') ? (o[k] = narrow(p, t)) : undefined; };
 export const PALETTES = new Proxy(Object.fromEntries(Object.keys(PRESETS).map(k => [k, narrow(k)])), {
-  get(o, k) {
-    const [p, t] = typeof k === 'string' && !(k in o) ? k.split('@') : [];
-    if (t && PRESETS[p] && !t.includes(':')) o[k] = narrow(p, t);
-    return o[k];
-  },
+  get: (o, k) => o[k] ?? (typeof k === 'string' && k.includes('@') ? resolve(o, k) : undefined),
 });
 // w5b-infra: the preset for a game target (gamever.js), registered once as '<preset>@<target>'; every cache keyed
 // by palette key (matcher, map colors, shapes) then keys by target too. No target: the plain key.
 export function paletteFor(preset, t) {
   if (!t || !PRESETS[preset]) return preset;
   const key = preset + '@' + t;
-  PALETTES[key] ??= narrow(preset, t);
+  PALETTES[key]; // registers it (see resolve)
   return key;
 }
 
