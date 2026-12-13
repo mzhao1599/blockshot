@@ -66,12 +66,14 @@ send() { docker exec -i "$C" sh -c 'for p in /proc/[0-9]*; do case "$(tr "\0" " 
 wait_for 'Server started' 900
 echo "server: $(log | grep -o 'Version: [0-9.]*' | head -1)"
 
-# feed commands in batches, pausing at each #WAIT n (chunks loading, structures placing)
-batch=()
+# feed commands in batches, pausing at each #WAIT n (chunks loading, structures placing). w15: each batch ends with
+# a marker and the pause starts only once the server has echoed it: a server still busy after start-up once ran the
+# ticking-area batch and the next batch in the same tick, so the first case's chunks weren't loaded yet.
+batch=(); nb=0
 while IFS= read -r line; do
   case "$line" in
-    '#WAIT '*) k=${#batch[@]}; [ "$k" = 0 ] || printf '%s\n' "${batch[@]}" | send; batch=()
-       sleep $(( ${line#\#WAIT } + k / 15 )) ;;  # the server runs about one console command per tick
+    '#WAIT '*) nb=$((nb + 1)); printf '%s\n' "${batch[@]}" "scoreboard players set BSB$nb bs 1" | send; batch=()
+       wait_for "for BSB$nb to 1" 600; sleep "${line#\#WAIT }" ;;
     '#'*) ;;
     *) batch+=("$line") ;;
   esac
