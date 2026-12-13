@@ -19,8 +19,11 @@ const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
 const status = t => { $('status').textContent = stopped ? STOPPED : t; }; // a dead builder outranks every other message
 const prog = f => { $('prog').style.width = (f * 100).toFixed(1) + '%'; };
-await new Promise(r => requestAnimationFrame(() => setTimeout(r))); // w5c: let the page paint before the 3D view and the example start
-const view = createView($('view'));
+// W16: the worker boots (fetches and runs its modules) while the page paints, then builds the first example
+const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION (MODULES.md)
+// w5c: let the page paint before the 3D view and the example start. W16: the prebaked first build (index.html preloads it)
+let view = null, share = null; // created at the end of this module (W16)
+const [firstJob] = await Promise.all([gallery.firstJob, new Promise(r => requestAnimationFrame(() => setTimeout(r)))]);
 
 // ---------- shopping list + layer guide ----------
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -76,11 +79,11 @@ function pixels(W, H) {
   px = { img: src, key, data: g.getImageData(0, 0, W, H).data };
   return px.data;
 }
-const worker = new Worker(new URL('./pipeline.worker.js' + new URL(import.meta.url).search, import.meta.url), { type: 'module' }); // ?v=VERSION (MODULES.md)
 let jobs = 0, inFlight = 0, dirty = false, validFrom = 0, sentAt = 0, sentDepth = false, sentTarget = null;
 function rebuild() {
   if (S.song) { S.stale = true; return; } // song mode owns the view; build when it hands it back
-  if (!S.img || live.on) return; // the live mirror (live.js) owns the view while on
+  if (!S.img) { S.missed = true; return; } // W16: built once the photo is in (the first example's photo loads after its first frame)
+  if (live.on) return; // the live mirror (live.js) owns the view while on
   if (stopped) return status(STOPPED);
   if (inFlight) { dirty = true; return; }
   dirty = false;
@@ -90,7 +93,11 @@ function rebuild() {
   const map = S.mode === 'map'; // w10-modes: map art = the whole photo at exactly 128 x 128 per map
   if (map) [W, H] = mapTiles().map(n => n * TILE);
   const rgba = map ? coverPixels(W, H) : pixels(W, H), depth = map ? null : subjectOn() ? S.cut.depth : S.depth; // before inFlight: a throw here must not wedge the queue
-  inFlight = ++jobs; sentAt = performance.now(); sentDepth = !!depth; sentTarget = $('mcver').value;
+  send(rgba, W, H, depth);
+}
+function send(rgba, W, H, depth) {
+  const map = S.mode === 'map';
+  inFlight = ++jobs; sentAt = performance.now(); sentDepth = !!depth; sentTarget = $('mcver').value; // w17: exports wait for a build for the picked game
   worker.postMessage({
     id: inFlight, rgba, w: W, h: H, depth,
     opts: { palette: $('pal').value, dither: +$('t').value / 100, maxDepth: +$('d').value, cut: +$('c').value / 100, solid: $('solid').checked,
@@ -101,6 +108,7 @@ function rebuild() {
   });
 }
 worker.onmessage = ({ data: r }) => {
+  if (!view) return; // createView threw (no WebGL): its message stays in #status
   if (r.id !== inFlight) return;
   inFlight = 0;
   if (r.pal && r.pal !== PALETTE_SIG) { stopped = true; status(STOPPED); return; } // the worker holds another deploy's block list
@@ -113,8 +121,9 @@ worker.onmessage = ({ data: r }) => {
     if (wasTop) S.layer = S.m.sy;
     lr.value = Math.min(S.layer, S.m.sy);
     S.mesh = r.mesh; view.setModel(S.m, r.mesh); view.setLayer(S.layer);
-    drawMats(); drawLayer(); drawMap(r.map); // w10-modes
-    share.setReady(sentDepth || S.noDepth || isFlat(S.mode)); // a flat clip only when depth can't come
+    const m = S.m, map = r.map; // W16: the lists below the view wait for the first frame (then: the next task)
+    firstFrame.then(() => setTimeout(() => { if (S.m === m) { drawMats(); drawLayer(); drawMap(map); } })); // w10-modes: drawMap
+    share.setReady(!!S.img && (sentDepth || S.noDepth || isFlat(S.mode))); // a flat clip only when depth can't come; W16: the clip needs the photo
     performance.measure('blockshot:build', { start: sentAt, detail: { ...r.ms, main: performance.now() - t0, tris: r.mesh.idx.length / 3 } });
     if (!performance.getEntriesByName('blockshot:first-build').length) firstBuild(); // W6
   }
@@ -264,8 +273,7 @@ const songReady = () => songP ??= import('./song-ui.js').then(M => {
     .observe($('songStop'), { attributes: true, attributeFilter: ['disabled'] });
   return api;
 });
-// ---------- share (share.js owns #slot-share) ----------
-const share = mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) }); // setReady: off until the build has depth
+// ---------- share (share.js owns #slot-share; mounted after the 3D view, at the end) ----------
 
 // ---------- start with a drawn scene so the page works at once ----------
 function starter() {
@@ -374,7 +382,6 @@ async function pickAt(nx, ny) {
     cutHint(TAP_HINT);
   } catch (err) { console.error(err); cutHint('That did not work. Try tapping again.'); }
 }
-if (probe) window.__bs = { view, S }; // proof probe hook
 // ---------- end w3-likeness ----------
 
 // ---------- w10-modes: "Build as" picker (modes.js, mapart.js; owner: w10-modes) ----------
@@ -518,47 +525,66 @@ $('slot-export').prepend($('dlMap'), $('mapHow')); // map art: the grid-snapping
 // on phones and Save-Data / slow connections only when the visitor picks their own photo.
 const net = navigator.connection || {};
 const lazyOnly = !!(net.saveData || /2g|3g/.test(net.effectiveType || '') || navigator.userAgentData?.mobile || matchMedia('(pointer: coarse)').matches);
+let framed; const firstFrame = new Promise(r => { framed = r; });
 function firstBuild() {
   performance.mark('blockshot:first-build');
   const off = view.onFrame(() => {
-    off();
+    off(); framed();
     performance.mark('blockshot:first-frame');
     performance.mark('blockshot:model-policy', { detail: lazyOnly ? 'on-demand' : 'idle' });
     if (!net.saveData) (window.requestIdleCallback || setTimeout)(songReady, { timeout: 3000 }); // w5c: song mode's code when idle after first paint (else on first switch)
     if (!lazyOnly) depthModel.preloadWhenIdle();
   });
 }
-async function showExample(item) {
+function applyExample(item) { // the example's sliders and Build-as mode
+  const s = item.settings;
+  $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid;
+  setMode(item.mode || (item.mask ? 'statue' : 'relief')); S.exampleMode = true;
+}
+// W16: the first example's prebaked first build (gallery.firstJob) goes to the worker before the 3D view starts, so it
+// builds meanwhile. Its photo, depth and mask load after the first frame (showExample with job).
+function sendJob(item, job) {
+  S.cut = { on: true, ver: ++cutVer }; // stands in for the baked cutout until it loads (S.img stays null: no rebuild yet)
+  applyExample(item);
+  validFrom = jobs + 1; S.missed = false;
+  send(job.rgba, job.w, job.h, { data: job.depth, w: job.w, h: job.h, ver: 'job' });
+}
+// job: the item's first build was already sent by sendJob. A change made before its photo is in (slider, mode)
+// is built once it is (rebuild sets S.missed).
+async function showExample(item, job) {
   const pick = ++picked; // newest pick wins: also cancels a photo still loading
+  let mine = job ? ++S.busy : 0; // w17: a picked example takes over only once it is in, so a failed load leaves an own photo's jobs
   if (live.on) await liveApi.stop();
-  setTop('photo'); strip.select(item.id);
+  const prevId = S.exampleId;
+  S.exampleId = item.id; strip.select(item.id); setTop('photo');
+  const shown = () => {
+    S.title = item.title; // w11-museum: sign title
+    document.body.classList.add('on-example'); // an example on show: "Your own photo" is the orange action
+    if ($('shareWhat')) $('shareWhat').value = item.what || '';
+    $('thumb').removeAttribute('src');
+    status('Drag to spin it. Tap “Your own photo” to make one of yours.'); prog(0);
+  };
+  if (job) { shown(); await Promise.race([firstFrame, new Promise(r => setTimeout(r, 5000))]); } // the timeout: a failed job still loads the photo
   try {
     const { img, url, depth, mask } = await gallery.load(item);
-    if (pick !== picked) return;
-    const mine = ++S.busy; // w17: only once the example is in, so a failed load leaves an own photo's depth job running
-    S.exampleId = item.id;
-    const s = item.settings;
-    $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid;
+    if (pick !== picked || (job && mine !== S.busy)) return;
+    if (!job) { mine = ++S.busy; applyExample(item); }
     if (S.url && S.url.startsWith('blob:')) URL.revokeObjectURL(S.url);
-    S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; S.noDepth = false; S.cut = null; view.resetFraming(); share.setReady(false); // the own photo's cutout is gone
+    S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; S.noDepth = false; S.cut = null; // the own photo's cutout is gone
+    if (!job) { view.resetFraming(); share.setReady(false); }
     if (mask) { // a baked cutout: the example opens as a statue at once (no cutout model)
       const cut = cutout.cutImage(img, mask), ver = ++cutVer;
       S.cut = { mask, on: true, img: cut.canvas, depth: cutout.cropDepth(S.depth, cut.box, S.depth.ver + '/' + ver), ver };
     }
-    setMode(item.mode || (mask ? 'statue' : 'relief')); S.exampleMode = true;
     showCut();
-    S.title = item.title; // w11-museum: sign title
-    document.body.classList.add('on-example'); // an example on show: "Your own photo" is the orange action
-    if ($('shareWhat')) $('shareWhat').value = item.what || '';
-    validFrom = jobs + 1;
-    $('thumb').removeAttribute('src');
-    status('Drag to spin it. Tap “Your own photo” to make one of yours.'); prog(0);
+    if (job && S.m && !S.missed) return share.setReady(true); // the prebaked build is on show and nothing changed
+    if (!job) { shown(); validFrom = jobs + 1; }
     rebuild();
   } catch (e) {
     console.error(e);
     if (pick !== picked) return;
     if (!S.img) return useImage(starter());
-    strip.select(S.exampleId); // w17: back to what is on show, with a message
+    S.exampleId = prevId; strip.select(prevId); // w17: back to what is on show, with a message
     status("Couldn't load that example. Check your connection and tap it again.");
   }
 }
@@ -566,4 +592,10 @@ const strip = gallery.mount($('view'), { onPick: showExample, onOwn: () => $('fi
   onSong: () => { strip.select('song'); setTop('song'); } });
 // Opening the photo picker is a strong hint: start the model download then (not on Save-Data).
 $('file').addEventListener('click', () => { if (!net.saveData) depthModel.ensure().catch(() => {}); });
-showExample(gallery.ITEMS[0]);
+if (firstJob) sendJob(gallery.ITEMS[0], firstJob);
+// W16: the 3D view starts last. WebGL start-up is the longest step before the first frame, and the worker builds the
+// first example meanwhile. Nothing above calls into view or share while the module runs (only from events, later).
+view = createView($('view'));
+share = mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) }); // setReady: off until the build has depth
+if (probe) window.__bs = { view, S }; // proof probe hook
+showExample(gallery.ITEMS[0], firstJob); // firstJob null (no file, or it doesn't match the item) = the normal load
