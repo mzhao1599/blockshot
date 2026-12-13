@@ -118,7 +118,7 @@ export function buildSlug(m, name = 'build') {
 // w5b-infra: what a finished model needs, read from its cells (never from the picker, so kept and older builds
 // export right): `java` = the oldest Java version that has every block and half block in it, `javaOnly` = it has
 // half blocks Bedrock lacks (exported to Bedrock as full blocks), `pack` = the Java data pack format of `java`.
-export const JAVA_ONLY_NOTE = 'This build uses concrete or wool slabs and stairs, which only Java 26.x has, so Bedrock gets full blocks there. Pick Bedrock under "My Minecraft" for a build made for Bedrock.';
+export const JAVA_ONLY_NOTE = 'This build uses concrete or wool slabs and stairs, which only Java 26.x has, so Bedrock gets full blocks there. Pick Bedrock under "Which Minecraft do you play?" for a build made for Bedrock.';
 const needsMemo = new WeakMap(); // an export asks several times (file, steps); a model's cells never change
 export function modelNeeds(m) {
   if (needsMemo.has(m)) return needsMemo.get(m);

@@ -21,6 +21,7 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `cutout.js` | subject cutout model (SlimSAM, Apache-2.0), auto prompt + tap to pick, masked crop | API below |
 | `modes.js` | build modes besides Statue/Relief: mural, ground mosaic, map art (pure) | API below |
 | `mapart.js` | map art: map-color quantize, staircase heights, exact map preview bytes, grid-aligned Java datapack (pure) | API below |
+| `save.js` | w17: the one download helper (`saveFile`); keeps the blob URL until the next save | `saveFile` |
 | `gamever.js` | "My Minecraft" targets (Java 1.20 / 1.21 / 26.3+ / Bedrock): which blocks and half blocks a build may use, default + localStorage, data pack formats (pure) | API below |
 | `depth.worker.js` | the depth model itself (transformers.js), off the main thread; only depth.js talks to it | |
 | `mapcolors.js` | GENERATED map color of every palette block + map shades, from the game's code (`tools/mapcolors/build.sh`) | |
@@ -148,11 +149,12 @@ Each applied build records `performance.measure('blockshot:build', { detail: { m
 
 ## gamever.js (w5b-infra: "My Minecraft")
 
-- `TARGETS` `{ 'java-26', 'java-1.21', 'java-1.20', bedrock }` -> `{ label, java, bedrock? }`; `java` is the OLDEST version in the bucket (1.21.x = 1.21, so pale oak and resin from 1.21.4 are 26-only). Bedrock gets every palette block (all named by BDS 1.26.70) but no Java-only half blocks. `DEFAULT_TARGET` 'java-26'; `savedTarget()` / `saveTarget(t)` (localStorage `blockshot:mc`).
+- `TARGETS` `{ 'java-26', 'java-1.21', 'java-1.20', bedrock }` -> `{ label, java, bedrock? }`; `java` is the OLDEST version in the bucket (1.21.x = 1.21, so pale oak and resin from 1.21.4 are 26-only). Bedrock gets every palette block (all named by BDS 1.26.70) but no Java-only half blocks. `DEFAULT_TARGET` 'java-1.20' (w17: the most compatible bucket; a 26.3 default gave 1.21 players a pack with holes); `savedTarget()` / `saveTarget(t)` (localStorage `blockshot:mc`).
 - `blockOk(t, b)`, `halfOk(t, HALF[b])`, `target(t)` (also takes a plain Java version string, as the Node tests pass), `packFormat(javaVersion)`.
 - core.js `paletteFor(preset, t)` registers `'<preset>@<t>'` in `PALETTES` (so every palette-keyed cache keys by target). Plain preset keys still mean Java 1.20.1.
 - Exports read the model, never the picker: export-common `modelNeeds(m)` -> `{ java, javaOnly, pack }` from the cells (blocks and half blocks). Java datapacks (photo, museum, map art) declare `pack_format`/`min_format` = `pack` (15 / 48 / 61 / 121, max 129) through export-java `packMeta`; the steps say "Works on Java <java> and newer". Bedrock steps add `JAVA_ONLY_NOTE` when `javaOnly`. DataVersion stays 3465 (1.20.1) everywhere; the game upgrades it (proven on 1.20.1, 1.21.1 and 26.3 servers).
-- The picker is one marked block in app.js, in front of "Blocks to use"; live.js sends the same `target`.
+- The picker ("Which Minecraft do you play?", `#mcver`) is in the export sheet, above the Java/Bedrock buttons (ingame.js); live.js sends the same `target`. The Java button shows `modelNeeds(S.m).java` ("works on X and newer"); older Java picks with smooth edges on get a one-tap "Have Java 26.3 or newer? Use smoother edges" (picks java-26, rebuilds). app.js stamps each model with the pick it was built for (`S.m.target`); while a rebuild for a new pick is on its way the downloads wait (`syncExport`, derived from state, never a lock left set).
+- `save.js` `saveFile(bytes|Blob, name, type?)`: every photo-side download (ingame, map art, museum, share; the song UI keeps its own until it moves out). The blob URL lives until the next save (iOS asks "Download?" and reads the URL only when that is tapped).
 
 ## gallery.js / guide.js / browser harness (w5c)
 

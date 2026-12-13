@@ -2,7 +2,7 @@
 // usage: node test/make-game.mjs <outdir>
 import { BLOCKS, matchBlocks, voxelize, voxelizeStatue, inflate, paletteFor } from '../core.js';
 import { shapeModel, setCorners, stairCode, decode, HALF } from '../shapes.js';
-import { blockOk, halfOk } from '../gamever.js';
+import { blockOk, halfOk, DEFAULT_TARGET } from '../gamever.js';
 // TARGET=<gamever.js target id, or a Java version> limits blocks to ones that exist there (default: newest, all blocks).
 const T = process.env.TARGET;
 const POOL = BLOCKS.filter(b => !T || blockOk(T, b)).map(b => b.i);
@@ -42,7 +42,11 @@ const cases = {
   shaped: [shapedStatue(), { name: 'shaped statue' }],             // a hollow statue smoothed by shapeModel, > 48 wide
   picked: [picked(), { name: 'picked' }],                          // w5b-infra: the app's path for TARGET
   picked_relief: [picked(true), { name: 'picked relief' }],        // w5b-infra: the same in relief mode
+  // w17: what a first-time visitor gets: the app's default palette (cheap) at DEFAULT_TARGET, smooth on, whatever TARGET is
+  default: [picked(false, 'cheap', DEFAULT_TARGET), { name: 'default statue' }],
+  default_relief: [picked(true, 'cheap', DEFAULT_TARGET), { name: 'default relief' }],
 };
+for (const k of ['default', 'default_relief']) if (!cases[k][0].shape?.some(s => s)) throw new Error(k + ': no slabs or stairs, so it proves nothing about smooth edges');
 function counted(m) { const counts = new Map(); let total = 0; for (const b of m.grid) if (b >= 0) { counts.set(b, (counts.get(b) || 0) + 1); total++; } return Object.assign(m, { counts, total }); }
 // Every family with half blocks, once each: a row of lone stairs (4 facings x 2 halves) and both slabs; then, in
 // oak and stone, rings of stairs facing out and in around a block, both halves, so the game's corner rule makes
@@ -90,18 +94,18 @@ function shapedStatue() {
 }
 // w5b-infra: a build made the app's way for the picked game: a hue sweep matched to the 'colors' preset narrowed to
 // TARGET (paletteFor, as the worker does), statue body, smoothed for TARGET. On Java 26 it gets concrete/wool slabs.
-function picked(relief = false) {
+function picked(relief = false, preset = 'colors', t = T || 'java-26') { // w17: no TARGET = the 26.3 upgrade path
   const w = 56, h = 40, rgba = new Uint8ClampedArray(w * h * 4), mask = new Uint8Array(w * h);
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
     const p = v * w + u, a = 2 * Math.PI * u / w, l = 0.35 + 0.5 * v / h;
     [Math.cos(a), Math.cos(a - 2.1), Math.cos(a + 2.1)].forEach((c, k) => { rgba[p * 4 + k] = 255 * Math.min(1, Math.max(0, l + 0.45 * c)); });
     rgba[p * 4 + 3] = 255; mask[p] = (u - 28) ** 2 / 729 + (v - 22) ** 2 / 324 < 1 ? 1 : 0;
   }
-  const pal = paletteFor('colors', T || 'java-26'), blocks = matchBlocks(rgba, mask, w, h, pal, 0);
+  const pal = paletteFor(preset, t), blocks = matchBlocks(rgba, mask, w, h, pal, 0);
   const m = relief // relief: the default first screen; depth = a dome over the mask
     ? voxelize({ blocks, depth: Float32Array.from(mask, (k, p) => k ? 1 - Math.hypot((p % w - 28) / 28, ((p / w | 0) - 22) / 18) : 0), alpha: mask.map(k => k * 255), w, h, maxDepth: 8, cutoff: 0, solid: false })
     : voxelizeStatue({ blocks, dark: blocks, depth: null, mask, shape: inflate(mask, w, h), w, h, scale: 1, solid: false });
-  return shapeModel(m, { palette: pal, version: T || 'java-26' });
+  return shapeModel(m, { palette: pal, version: t });
 }
 // a 1-high, 1-deep row of the given blocks, x = position in the list
 function row(ids) {

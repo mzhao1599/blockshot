@@ -12,6 +12,8 @@ Blockshot is a static site. `node tools/release.mjs` builds `dist/`. Upload `dis
   - **GitHub Pages:** keep `dist/` as a worktree of the `gh-pages` branch.
   - **Netlify / Cloudflare Pages:** keep `dist/` as a persistent folder that you deploy in full each time.
 - `release.mjs` refuses to rewrite a `VERSION` that is already in `dist/r/` with different bytes. Bump `VERSION` in `index.html` first.
+- It also checks the committed ledger `tools/releases.json` (a sha256 per file for every released `VERSION`), so a fresh clone with no `dist/` can't re-release a `VERSION` with other bytes. A release adds its entry: commit `tools/releases.json` with it. It warns when a release the ledger lists is missing from `dist/r/`.
+- Only tracked files ship (`git ls-files`); untracked ones are named in a warning and left out.
 - To prune, delete an `r/<V>/` folder only after no open tab can still be on it. A week is plenty.
 - Dev still runs from the flat repo: `python3 tools/serve.py 8774` (the `?v=` import map in index.html).
 - To try a release locally: `python3 tools/serve.py 8876 dist --prod [--coi] [--log]`. This sends the headers below.

@@ -5,6 +5,7 @@
 // stable and does all we need, and MIT keeps the licence story simple.
 import { SITE_URL } from './config.js';
 import { lock } from './lock.js';
+import { saveFile } from './save.js'; // w17: one download helper
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs';
 const ZOOM = 1.25, FPS = 30, INTRO = 1, RISE = 4, SWING = 3.5, END = 1; // seconds
@@ -210,12 +211,7 @@ async function card(view, img, m, title, W, H) {
 }
 
 // ---------- UI ----------
-function download(file) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(file); a.download = file.name;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-}
+const download = file => saveFile(file, file.name); // w17: save.js
 
 // Returns { setReady(ok) }: share stays off until the build on show has depth (else the clip is flat).
 export function mountShare(slot, { view, get }) {
