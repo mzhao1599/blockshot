@@ -7,7 +7,8 @@
 #    it, and every map's 16384 color bytes must equal mapart.js's prediction (check_mapdat.py); a copy
 #    shifted one block must not.
 # Prints GAME PASS or GAME FAIL. Starting a server accepts Mojang's EULA: needs ACCEPT_EULA=1.
-# usage: ACCEPT_EULA=1 [JAVA=java] [JAR=server.jar] [PORT=25593] [PY=python3] [PHOTO=img] test/game-modes.sh [workdir]
+# SKIP_MAPS=1 skips step 3 (older game jars: the bot speaks only the jar's own protocol from 1.20.5 on).
+# usage: ACCEPT_EULA=1 [JAVA=java] [JAR=server.jar] [PORT=25593] [PY=python3] [PHOTO=img] [SKIP_MAPS=1] test/game-modes.sh [workdir]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 JAVA=${JAVA:-java}
@@ -33,8 +34,9 @@ EXPECT=$(awk '{print $2}' "$W/expect.txt"); MEXPECT=$(awk '{print $2}' "$W/mapex
 
 cp "$JAR" "$W/server.jar"
 # the bot needs this exact game's packet ids and protocol number
-( cd "$W" && "$JAVA" -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output gen > gen.log 2>&1 )
-PROTO=$(unzip -p "$JAR" version.json | "$PY" -c "import json,sys; print(json.load(sys.stdin)['protocol_version'])")
+SKIP_MAPS=${SKIP_MAPS:-}
+[ -n "$SKIP_MAPS" ] || ( cd "$W" && "$JAVA" -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports --output gen > gen.log 2>&1 )
+PROTO=$(unzip -p "$JAR" version.json | "$PY" -c "import json,sys; print(json.load(sys.stdin)['protocol_version'])") || PROTO=0
 echo "eula=true" > "$W/eula.txt"
 cat > "$W/server.properties" <<PROPS
 level-name=world
@@ -69,7 +71,7 @@ feed() { # command file: #WAIT pauses for chunk loads, #BOT x y z moves the bot 
   while IFS= read -r line; do
     case "$line" in
       "#WAIT") sleep 10 ;;
-      "#BOT "*) set -- $line; printf 'tp bsbot %s %s %s\nitem replace entity bsbot weapon.mainhand with minecraft:map\n' "$2" "$3" "$4" >&3; sleep 8 ;;
+      "#BOT "*) [ -n "$SKIP_MAPS" ] && continue; set -- $line; printf 'tp bsbot %s %s %s\nitem replace entity bsbot weapon.mainhand with minecraft:map\n' "$2" "$3" "$4" >&3; sleep 8 ;;
       *) printf '%s\n' "$line" >&3 ;;
     esac
   done < "$1"
@@ -83,10 +85,12 @@ sleep 5
 feed "$W/cmds.txt"; wait_for 'BSDONE' 900
 OK=$(grep -o 'ok has [0-9]* \[bs\]' "$W/log.txt" | tail -1 | awk '{print $3}' || true)
 
-"$PY" test/mapbot.py "$PORT" "$W/gen/reports/packets.json" "$PROTO" bsbot > "$W/bot.log" 2>&1 &
-BOT=$!
-wait_for 'bsbot joined the game' 60
-echo "gamemode survival bsbot" >&3  # creative keeps the empty map in hand and drops the drawn one elsewhere
+if [ -z "$SKIP_MAPS" ]; then
+  "$PY" test/mapbot.py "$PORT" "$W/gen/reports/packets.json" "$PROTO" bsbot > "$W/bot.log" 2>&1 &
+  BOT=$!
+  wait_for 'bsbot joined the game' 60
+  echo "gamemode survival bsbot" >&3
+fi  # creative keeps the empty map in hand and drops the drawn one elsewhere
 feed "$W/mapcmds.txt"; wait_for 'BSMAPSAVED' 900; sleep 5
 MOK=$(grep -o 'ok has [0-9]* \[bsm\]' "$W/log.txt" | tail -1 | awk '{print $3}' || true)
 BAD=$(grep -c 'BSFAIL' "$W/log.txt" || true)
@@ -96,5 +100,5 @@ echo "mural+ground checks: ok=$OK expected=$EXPECT"
 echo "map-art block checks: ok=$MOK expected=$MEXPECT failures=$BAD"
 [ -n "$PACKERR" ] && { echo "pack errors:"; echo "$PACKERR" | head -20; }
 grep 'BSFAIL' "$W/log.txt" | head -10 || true
-MAPRC=0; "$PY" test/check_mapdat.py "$W/world" "$W/exports" || MAPRC=1
+MAPRC=0; [ -n "$SKIP_MAPS" ] && echo "maps: skipped (SKIP_MAPS)" || "$PY" test/check_mapdat.py "$W/world" "$W/exports" || MAPRC=1
 if [ "${OK:-0}" = "$EXPECT" ] && [ "${MOK:-0}" = "$MEXPECT" ] && [ "$BAD" = 0 ] && [ -z "$PACKERR" ] && [ $MAPRC = 0 ]; then echo "GAME PASS"; else exit 1; fi
