@@ -36,17 +36,19 @@ export function createView(el) {
   let m = null, body = null, cap = null, layer = Infinity, want = Infinity, framedFor = '';
   const hooks = new Set();
 
-  // Camera fit for an aspect: target t, distance R, side offset R * 0.4, lift R * 0.18.
+  // Camera fit for an aspect: target t, distance R, side offset `side`, lift `lift`, front distance `out`.
+  // w10-modes: a model with `lie` (ground mosaic, map art) lies on the ground, so it is seen from above.
   function aim(aspect, fov) {
-    const fit = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const fit = Math.tan(THREE.MathUtils.degToRad(fov / 2)), t = new THREE.Vector3(0, m.sy / 2, 0);
+    if (m.lie) { const R = Math.max(m.sx / 2 / (fit * aspect), m.sz / 2 / fit) * 1.15 + m.sy; return { R, t, side: 0, lift: R * 0.95, out: R * 0.3 }; }
     const R = Math.max(m.sx / 2 / (fit * aspect), m.sy / 2 / fit) * 1.25 + m.sz;
-    return { R, t: new THREE.Vector3(0, m.sy / 2, 0) };
+    return { R, t, side: R * 0.4, lift: R * 0.18, out: R };
   }
   function frame() { // look at the build from the front, a little to the side, fitting its width
     if (!m) return;
-    const { R, t } = aim(camera.aspect, camera.fov);
+    const { t, side, lift, out } = aim(camera.aspect, camera.fov);
     controls.target.copy(t);
-    camera.position.set(R * 0.4, t.y + R * 0.18, R);
+    camera.position.set(side, t.y + lift, out);
   }
   function resize() {
     const r = el.getBoundingClientRect();
@@ -127,13 +129,13 @@ export function createView(el) {
     if (background) scene.background = new THREE.Color(background);
     try {
       cap3d.setPixelRatio(1); cap3d.setSize(width, height, false);
-      const { R, t } = aim(cam.aspect, cam.fov), lift = R * 0.18;
-      const r = Math.hypot(R * 0.4, R); // same distance as the framed live view
+      const { t, side, lift, out } = aim(cam.aspect, cam.fov);
+      const r = Math.hypot(side, out); // same distance as the framed live view
       for (let i = 0; i < n; i++) {
         const p = path(n > 1 ? i / (n - 1) : 1, i, n), z = p.zoom || 1;
         const lay = p.layer <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, p.layer)));
         if (lay !== layer) setLayer(lay); // rebuild the cap only when the layer changes
-        const a = p.angle;
+        const a = m.lie ? p.angle * 0.3 : p.angle; // w10-modes: seen from above, a big swing just spins the picture
         cam.position.set(t.x + r / z * Math.sin(a), t.y + lift / z, t.z + r / z * Math.cos(a));
         cam.lookAt(t);
         cap3d.render(scene, cam);
