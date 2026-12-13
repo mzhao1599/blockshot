@@ -86,7 +86,7 @@ else:
     fails = sorted(set(re.findall(r'F:(\w+):(\w+):(-?\d+),(-?\d+),(-?\d+)', log)))
     rows = [f'{k}:{ok.get(tuple(k.split(":")))}/{n}' for k, n in X['expect'].items()]
     verdict(all(ok.get(tuple(k.split(':'))) == n for k, n in X['expect'].items()) and not fails, 'blocks and states: ' + ' '.join(rows) + (f' wrong e.g. {fails[:4]}' if fails else ''))
-    errs = [l for l in log.splitlines() if re.search(r'\b(ERROR|WARN)\b', l) and not re.search(r'BS[A-Z]+ |No targets matched|[Tt]elemetry|Content logging', l)]
+    errs = [l for l in log.splitlines() if re.search(r'\b(ERROR|WARN)\b', l) and not re.search(r'\[Scripting\] BS[A-Z]+\b|No targets matched|[Tt]elemetry|Content logging', l)]
     verdict(not errs, f'server errors/warnings: {len(errs)}' + (f' e.g. {[e[:160] for e in errs[:3]]}' if errs else ''))
 
 # ---------- 2. playing ----------
