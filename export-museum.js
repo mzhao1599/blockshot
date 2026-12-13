@@ -243,14 +243,15 @@ export async function exportMuseumMcpack(items) {
         tiles(fm.sx, fm.sy, fm.sz, BEDROCK_TILE).forEach((t, k) => {
           const at = add(add(fm.min, t.o), d);
           lines.push(load(`${slug}_${fc}_${tag}${i}t${k}`, mcstructureBytes(fm, t, { used: used[i][j], quarter }), at));
-          // a pedestal tile is solid stone: its 4 corners prove that tile's area loaded (no execute store on Bedrock)
+          // a pedestal tile is solid stone: its 4 corners prove that tile landed. Count the ones found (a check in an
+          // unloaded chunk just errors, so only a full count passes); Bedrock has no execute store.
           if (tag === 'p') for (const [cx, cz] of [[0, 0], [t.s[0] - 1, 0], [0, t.s[2] - 1], [t.s[0] - 1, t.s[2] - 1]])
-            checks.push(`execute unless block ~${at[0] + cx} ~${at[1]} ~${at[2] + cz} minecraft:${STONE} run tag @s add bs_fail`);
+            checks.push(`execute if block ~${at[0] + cx} ~${at[1]} ~${at[2] + cz} minecraft:${STONE} run scoreboard players add @s ${OBJ} 1`);
         });
       }
       const at = add(worldOf({ sx: 1, sz: 1 }, fc, 0, 0, 0), shift(L, lip, fc));
       lines.push(load(`${slug}_${fc}_s${i}`, bedrockSignBytes(titleOf(items[i], i), SIGN_DIR[fc]), at));
-      checks.push(`execute unless block ~${at[0]} ~${at[1] + 1} ~${at[2]} minecraft:standing_sign run tag @s add bs_fail`);
+      checks.push(`execute if block ~${at[0]} ~${at[1] + 1} ~${at[2]} minecraft:standing_sign run scoreboard players add @s ${OBJ} 1`);
     }
     // Load the area with ticking areas (each at most 100 chunks; a world allows 10), leave a named armor stand where
     // the player stands, and place when every area has loaded (schedule on_area_loaded), as that stand.
@@ -272,7 +273,8 @@ export async function exportMuseumMcpack(items) {
       `scoreboard players add ${score} ${OBJ} 1`,
       `execute if score ${score} ${OBJ} matches ${nb}.. as @e[type=armor_stand,name=${name}] at @s run function ${call('_place')}`, ''].join('\n') });
     files.push({ name: `functions/blockshot/${slug}/${fc}_place.mcfunction`, data: [
-      'tag @s remove bs_fail', ...lines, ...checks, ...areas.map(a => `tickingarea remove ${a.split(' ').pop()}`),
+      'tag @s remove bs_fail', `scoreboard players set @s ${OBJ} 0`, ...lines, ...checks,
+      `execute unless score @s ${OBJ} matches ${checks.length} run tag @s add bs_fail`, ...areas.map(a => `tickingarea remove ${a.split(' ').pop()}`),
       `scoreboard players add ${slug}_placed ${OBJ} 1`,
       `execute if entity @s[tag=bs_fail] run scoreboard players add ${slug}_failed ${OBJ} 1`,
       `execute if entity @s[tag=bs_fail] run tellraw @a[r=300] {"rawtext":[{"text":"§cPart of the Blockshot museum could not be placed (that area did not load). Stand closer to where it goes and run it again."}]}`,
