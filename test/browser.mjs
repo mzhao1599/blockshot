@@ -109,6 +109,7 @@ async function timing(url, runs = 5, warm = false) { // warm: one priming load, 
 }
 
 const ready = `performance.getEntriesByName('blockshot:first-frame').length > 0`;
+const B64 = `a => { let s = ''; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }`; // in-page: typed array -> base64
 const settle = c => ev(c, 'new Promise(r => setTimeout(r, 1200))');
 
 async function shots(url, dir) {
@@ -209,7 +210,7 @@ async function model(url, out) {
   try {
     await page(c, url, { w: 1280, h: 800, mobile: false });
     await until(c, ready); await settle(c);
-    const j = await ev(c, `(() => { const m = window.__bs.S.m, b64 = a => { let s = ''; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+    const j = await ev(c, `(() => { const m = window.__bs.S.m, b64 = ${B64};
       return { sx: m.sx, sy: m.sy, sz: m.sz, total: m.total, grid: b64(m.grid), shape: m.shape ? b64(m.shape) : null }; })()`);
     writeFileSync(out, JSON.stringify(j)); console.log('saved', out, j.sx, j.sy, j.sz, j.total);
   } finally { await c.close(); }
@@ -268,7 +269,7 @@ async function job(url, out) {
     const again = await ev(c, grid);
     const r = await ev(c, `(async () => {
       const { resample } = await import('./core.js'), j = window.__jobs.at(-1), d = j.depth;
-      const depth = resample(d.data, d.w, d.h, j.w, j.h), b64 = a => { let s = ''; const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+      const depth = resample(d.data, d.w, d.h, j.w, j.h), b64 = ${B64};
       return { w: j.w, h: j.h, rgba: b64(j.rgba), depth: b64(depth) };
     })()`);
     if (r.w !== item.settings.w) throw new Error(`job width ${r.w} is not ${item.id} settings.w ${item.settings.w}`);

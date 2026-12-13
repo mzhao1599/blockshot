@@ -118,9 +118,8 @@ worker.onmessage = ({ data: r }) => {
     if (wasTop) S.layer = S.m.sy;
     lr.value = Math.min(S.layer, S.m.sy);
     S.mesh = r.mesh; view.setModel(S.m, r.mesh); view.setLayer(S.layer);
-    const below = () => { drawMats(); drawLayer(); drawMap(r.map); }; // w10-modes: drawMap
-    if (performance.getEntriesByName('blockshot:first-build').length) below();
-    else { const m = S.m; firstFrame.then(() => setTimeout(() => { if (S.m === m) below(); })); } // W16: the lists below the view wait for the first frame
+    const m = S.m, map = r.map; // W16: the lists below the view wait for the first frame (then: the next task)
+    firstFrame.then(() => setTimeout(() => { if (S.m === m) { drawMats(); drawLayer(); drawMap(map); } })); // w10-modes: drawMap
     share.setReady(!!S.img && (sentDepth || S.noDepth || isFlat(S.mode))); // a flat clip only when depth can't come; W16: the clip needs the photo
     performance.measure('blockshot:build', { start: sentAt, detail: { ...r.ms, main: performance.now() - t0, tris: r.mesh.idx.length / 3 } });
     if (!performance.getEntriesByName('blockshot:first-build').length) firstBuild(); // W6
