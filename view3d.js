@@ -95,8 +95,8 @@ export function createView(el) {
 
   // Render a camera path frame by frame at a fixed size, for the share lane to encode.
   // path 'swing': sway left-right in front. 'reveal': build up layer by layer while turning.
-  // path (k, i, n) => ({ angle, layer }): angle in radians from straight-on front (+Z),
-  // layer = share of layers shown, 0..1 (0 = none); k = i / (n - 1).
+  // path (k, i, n) => ({ angle, layer, zoom? }): angle in radians from straight-on front (+Z),
+  // layer = share of layers shown, 0..1 (0 = none), zoom > 1 moves closer; k = i / (n - 1).
   // Renders on its own hidden canvas, so the live view only freezes (no resize flash).
   // Calls onFrame(canvas, i, n) after each render (await-able; read the canvas before the
   // first await); without it returns ImageBitmaps.
@@ -118,15 +118,15 @@ export function createView(el) {
       const r = Math.hypot(R * 0.4, R), a0 = Math.atan2(0.4, 1);
       for (let i = 0; i < n; i++) {
         const k = n > 1 ? i / (n - 1) : 1;
-        let a, lay;
+        let a, lay, z = 1;
         if (typeof path === 'function') {
-          const p = path(k, i, n); a = p.angle; lay = p.layer;
+          const p = path(k, i, n); a = p.angle; lay = p.layer; z = p.zoom || 1;
           setLayer(lay <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, lay))));
         } else {
           a = path === 'reveal' ? a0 - 0.6 + 1.2 * k : a0 + 0.6 * Math.sin(k * Math.PI * 2);
           if (path === 'reveal') setLayer(Math.max(1, Math.ceil(m.sy * Math.min(1, k * 1.25))));
         }
-        cam.position.set(t.x + r * Math.sin(a), t.y + lift, t.z + r * Math.cos(a));
+        cam.position.set(t.x + r / z * Math.sin(a), t.y + lift / z, t.z + r / z * Math.cos(a));
         cam.lookAt(t);
         r3.render(scene, cam);
         if (onFrame) await onFrame(r3.domElement, i, n);

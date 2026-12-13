@@ -6,7 +6,7 @@
 import { SITE_URL } from './config.js';
 
 const MUXER = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs';
-const FPS = 30, INTRO = 1, RISE = 4, SWING = 3.5, END = 1; // seconds
+const ZOOM = 1.25, FPS = 30, INTRO = 1, RISE = 4, SWING = 3.5, END = 1; // seconds
 const SECONDS = INTRO + RISE + SWING + END, SWING_AT = INTRO + RISE, END_AT = SWING_AT + SWING;
 const SKY = '#8fd0ff', INK = '#10202c', GRASS = '#4f9a2a', DIRT = '#7a5232', ACC = '#ff7a1a';
 const LINK = 'https://' + SITE_URL;
@@ -15,16 +15,16 @@ const PIX = '"Pixelify Sans", Inter, sans-serif', SANS = 'Inter, system-ui, sans
 const clamp = x => Math.max(0, Math.min(1, x));
 const ease = x => (x = clamp(x), x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 const lerp = (a, b, k) => a + (b - a) * k;
-// yield to the page without timer clamping (background tabs clamp setTimeout to ~1 s)
-const yieldTask = () => globalThis.scheduler?.yield ? scheduler.yield()
-  : new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+// yield to the page without timer clamping (background tabs clamp setTimeout to ~1 s). Not
+// scheduler.yield: its continuations outrank other tasks, so a wait loop on it starves the encoder.
+const yieldTask = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
 
 // Camera per frame: straight-on while rising (matches the photo), then a ±35° swing.
 function shot(i) {
   const t = i / FPS;
-  if (t < INTRO) return { angle: -0.12, layer: 0 };
-  if (t < SWING_AT) { const k = ease((t - INTRO) / RISE); return { angle: lerp(-0.12, 0, k), layer: k }; }
-  return { angle: (35 * Math.PI / 180) * Math.sin(2 * Math.PI * ease((t - SWING_AT) / SWING)), layer: 1 };
+  if (t < INTRO) return { angle: -0.12, layer: 0, zoom: ZOOM };
+  if (t < SWING_AT) { const k = ease((t - INTRO) / RISE); return { angle: lerp(-0.12, 0, k), layer: k, zoom: ZOOM }; }
+  return { angle: (35 * Math.PI / 180) * Math.sin(2 * Math.PI * ease((t - SWING_AT) / SWING)), layer: 1, zoom: ZOOM };
 }
 
 function rrect(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
@@ -78,7 +78,7 @@ function clipPainter(W, H, img, m, title) {
     text(g, title, W / 2, 150 * s, titleFont(g, title, 80 * s, W - 96 * s), INK);
     if (t >= INTRO) {
       const sh2 = shot(i), layers = sh2.layer <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, sh2.layer)));
-      pill(g, `${cum[layers].toLocaleString()} blocks`, W / 2, 1600 * s, `700 ${64 * s}px ${PIX}`, '#ffffffd9', INK, 34 * s, 104 * s);
+      pill(g, `${cum[layers].toLocaleString()} blocks`, W / 2, 1540 * s, `600 ${60 * s}px ${SANS}`, '#ffffffd9', INK, 36 * s, 104 * s); // Inter: Pixelify's 5 reads as S
     }
     pill(g, `made with ${SITE_URL}`, W / 2, 1800 * s, `600 ${36 * s}px ${SANS}`, '#10202cb3', '#fff', 30 * s, 72 * s);
     const a = clamp((t - END_AT) / 0.3);
@@ -108,15 +108,20 @@ async function mp4(view, cfg, painter, onProgress) {
   const { Muxer, ArrayBufferTarget } = await import(MUXER);
   const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: 'in-memory', firstTimestampBehavior: 'offset',
     video: { codec: 'avc', width: cfg.width, height: cfg.height, frameRate: FPS } });
-  let err = null;
-  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { err = e; } });
+  let err = null, wake = null;
+  const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { err = e; wake?.(); } });
+  // wait until the queue drops (dequeue event; polling where it is missing) or the encoder fails
+  const drained = () => new Promise(r => {
+    wake = r;
+    if ('ondequeue' in enc) enc.addEventListener('dequeue', r, { once: true }); else yieldTask().then(r);
+  });
   enc.configure(cfg);
   await view.capture({ width: cfg.width, height: cfg.height, fps: FPS, seconds: SECONDS, background: SKY, path: (k, i) => shot(i),
     onFrame: async (gl, i, n) => {
       painter.paint(gl, i);
       const f = new VideoFrame(painter.canvas, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
       enc.encode(f, { keyFrame: i % FPS === 0 }); f.close();
-      while (enc.encodeQueueSize > 4 && !err) await yieldTask();
+      while (enc.encodeQueueSize > 4 && !err) await drained();
       if (err) throw err;
       onProgress((i + 1) / n);
       await yieldTask();
@@ -167,7 +172,7 @@ async function makeClip(view, img, m, title, onProgress) {
 async function buildStill(view, w, h) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   await view.capture({ width: w, height: h, fps: 1, seconds: 1, background: SKY,
-    path: () => ({ angle: 0.38, layer: 1 }), onFrame: gl => c.getContext('2d').drawImage(gl, 0, 0) });
+    path: () => ({ angle: 0.38, layer: 1, zoom: ZOOM }), onFrame: gl => c.getContext('2d').drawImage(gl, 0, 0) });
   return c;
 }
 
@@ -217,7 +222,7 @@ export function mountShare(slot, { view, get }) {
     <div id="shareMsg" style="font-size:14px;color:var(--mute)" aria-live="polite"></div>
     <div class="bar" hidden><i></i></div>
     <div id="shareOut" style="display:none;flex-direction:column;gap:8px">
-      <video playsinline muted loop autoplay style="width:100%;max-height:360px;border-radius:10px;background:#000"></video>
+      <video playsinline muted loop autoplay style="width:100%;max-height:360px;border-radius:10px;background:${SKY}"></video>
       <div class="row"><button class="go" data-f="0"></button></div>
       <div class="row"><button data-f="1"></button><button data-f="2"></button></div>
       <button id="shareCopy">Copy link</button>
@@ -241,8 +246,8 @@ export function mountShare(slot, { view, get }) {
       fill.style.width = '96%';
       const tallCard = await card(view, img, m, title, 1080, 1350);
       fill.style.width = '100%';
-      const ext = clip.type.includes('mp4') ? 'mp4' : 'webm';
-      files = [new File([clip], `blockshot-build.${ext}`, { type: clip.type }),
+      const type = clip.type.split(';')[0], ext = type === 'video/mp4' ? 'mp4' : 'webm'; // share sheets match bare types
+      files = [new File([clip], `blockshot-build.${ext}`, { type }),
         new File([wideCard], 'blockshot-card-wide.png', { type: 'image/png' }),
         new File([tallCard], 'blockshot-card-tall.png', { type: 'image/png' })];
       const v = q('video'); if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(clip);
