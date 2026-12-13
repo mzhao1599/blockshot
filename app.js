@@ -6,6 +6,7 @@ import { createView } from './view3d.js';
 import * as depthModel from './depth.js';
 import * as gallery from './gallery.js'; // W6: prebaked examples
 import { mountGuide } from './guide.js'; // w12-guide hook
+import { mountShare } from './share.js';
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -183,6 +184,8 @@ mountGuide({
     return url;
   },
 });
+// ---------- share (share.js owns #slot-share) ----------
+mountShare($('slot-share'), { view, get: () => ({ img: S.img, model: S.m }) });
 
 // ---------- start with a drawn scene so the page works at once ----------
 function starter() {

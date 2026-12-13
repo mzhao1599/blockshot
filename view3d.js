@@ -33,15 +33,20 @@ export function createView(el) {
   // face shade is baked into vertex colors (mesh.js), so no lights are needed
   const mat = new THREE.MeshBasicMaterial({ map: noise, vertexColors: true });
 
-  let m = null, body = null, cap = null, layer = Infinity, framedFor = '';
+  let m = null, body = null, cap = null, layer = Infinity, want = Infinity, framedFor = '';
   const hooks = new Set();
 
+  // Camera fit for an aspect: target t, distance R, side offset R * 0.4, lift R * 0.18.
+  function aim(aspect, fov) {
+    const fit = Math.tan(THREE.MathUtils.degToRad(fov / 2));
+    const R = Math.max(m.sx / 2 / (fit * aspect), m.sy / 2 / fit) * 1.25 + m.sz;
+    return { R, t: new THREE.Vector3(0, m.sy / 2, 0) };
+  }
   function frame() { // look at the build from the front, a little to the side, fitting its width
     if (!m) return;
-    const fit = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const R = Math.max(m.sx / 2 / (fit * camera.aspect), m.sy / 2 / fit) * 1.25 + m.sz;
-    controls.target.set(0, m.sy / 2, 0);
-    camera.position.set(R * 0.4, m.sy / 2 + R * 0.18, R);
+    const { R, t } = aim(camera.aspect, camera.fov);
+    controls.target.copy(t);
+    camera.position.set(R * 0.4, t.y + R * 0.18, R);
   }
   function resize() {
     const r = el.getBoundingClientRect();
@@ -94,42 +99,55 @@ export function createView(el) {
   }
 
   // Render a camera path frame by frame at a fixed size, for the share lane to encode.
-  // path 'swing': sway left-right in front. 'reveal': build up layer by layer while turning.
-  // Calls onFrame(canvas, i, n) after each render (await-able); without it returns ImageBitmaps.
-  async function capture({ width = 720, height = 720, fps = 30, seconds = 6, path = 'swing', onFrame } = {}) {
-    if (!m) return [];
-    const n = Math.round(fps * seconds), out = [];
-    const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio();
-    const saved = { pos: camera.position.clone(), aspect: camera.aspect, layer };
-    paused = true;
+  // path (k, i, n) => ({ angle, layer, zoom? }): angle in radians from straight-on front (+Z),
+  // layer = share of layers shown, 0..1 (0 = none), zoom > 1 moves closer; k = i / (n - 1).
+  // Renders on its own hidden canvas, so the live view only freezes (no resize flash).
+  // Awaits onFrame(canvas, i, n) after each render (read the canvas before its first await).
+  let cap3d = null, holds = 0, pending = null;
+  // Freeze the build for fn's whole run (one capture or several in a row): the live view pauses,
+  // and setModel/setLayer from the page wait until the last hold ends, then apply.
+  async function hold(fn) {
+    holds++; paused = true;
+    try { return await fn(); } finally {
+      if (!--holds) {
+        if (pending) { const p = pending; pending = null; setModel(...p); } // a model that landed meanwhile
+        setLayer(want); // the user's layer, even if the slider moved meanwhile
+        if (cap3d) { cap3d.dispose(); cap3d.forceContextLoss(); cap3d = null; } // free the GPU buffers between shares
+        paused = false;
+      }
+    }
+  }
+  const capture = opts => hold(() => shoot(opts));
+  async function shoot({ width, height, fps = 30, seconds, path, background, onFrame }) {
+    if (!m) return;
+    const n = Math.round(fps * seconds);
+    cap3d ||= new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const cam = new THREE.PerspectiveCamera(camera.fov, width / height, 0.1, 5000);
+    const sky = scene.background;
+    if (background) scene.background = new THREE.Color(background);
     try {
-      renderer.setPixelRatio(1); renderer.setSize(width, height, false);
-      camera.aspect = width / height; camera.updateProjectionMatrix();
-      frame();
-      const t = controls.target, start = camera.position.clone().sub(t);
-      const r = Math.hypot(start.x, start.z), a0 = Math.atan2(start.x, start.z);
+      cap3d.setPixelRatio(1); cap3d.setSize(width, height, false);
+      const { R, t } = aim(cam.aspect, cam.fov), lift = R * 0.18;
+      const r = Math.hypot(R * 0.4, R); // same distance as the framed live view
       for (let i = 0; i < n; i++) {
-        const k = n > 1 ? i / (n - 1) : 1;
-        const a = path === 'reveal' ? a0 - 0.6 + 1.2 * k : a0 + 0.6 * Math.sin(k * Math.PI * 2);
-        camera.position.set(t.x + r * Math.sin(a), t.y + start.y, t.z + r * Math.cos(a));
-        camera.lookAt(t);
-        if (path === 'reveal') setLayer(Math.max(1, Math.ceil(m.sy * Math.min(1, k * 1.25))));
-        renderer.render(scene, camera);
-        if (onFrame) await onFrame(renderer.domElement, i, n);
-        else out.push(await createImageBitmap(renderer.domElement));
+        const p = path(n > 1 ? i / (n - 1) : 1, i, n), z = p.zoom || 1;
+        const lay = p.layer <= 0 ? 0 : Math.max(1, Math.ceil(m.sy * Math.min(1, p.layer)));
+        if (lay !== layer) setLayer(lay); // rebuild the cap only when the layer changes
+        const a = p.angle;
+        cam.position.set(t.x + r / z * Math.sin(a), t.y + lift / z, t.z + r / z * Math.cos(a));
+        cam.lookAt(t);
+        cap3d.render(scene, cam);
+        await onFrame(cap3d.domElement, i, n);
       }
     } finally {
-      renderer.setPixelRatio(pr); renderer.setSize(size.x, size.y, false);
-      camera.aspect = saved.aspect; camera.updateProjectionMatrix();
-      camera.position.copy(saved.pos); camera.lookAt(controls.target);
-      setLayer(saved.layer);
-      paused = false;
+      if (background) scene.background = sky;
     }
-    return out;
   }
 
   return {
-    renderer, setModel, setLayer, frame, capture,
+    renderer, frame, capture, hold,
+    setModel(...a) { if (holds) pending = a; else setModel(...a); },
+    setLayer(n) { want = n; if (!holds) setLayer(n); },
     resetFraming() { framedFor = ''; },
     stream: fps => renderer.domElement.captureStream(fps), // live canvas stream (MediaRecorder input)
     onFrame(f) { hooks.add(f); return () => hooks.delete(f); },

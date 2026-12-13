@@ -11,6 +11,8 @@ Static site, ES modules, no build step. Each lane owns its own files and talks t
 | `mesh.js` | voxel model -> exposed-face mesh arrays (pure) | used by the worker and view3d |
 | `pipeline.worker.js` | module Web Worker: match + voxelize + mesh | message shape below |
 | `view3d.js` | three.js scene, framing, layer clipping, capture | API below |
+| `share.js` | share clip (MP4 via WebCodecs + mp4-muxer, WebM fallback), PNG cards, share/download/copy | `mountShare(slot, { view, get })` |
+| `config.js` | `SITE_URL`, the one place the site address lives | |
 | `depth.js` | depth model load + run | API below |
 
 ## Mount slots (index.html)
@@ -54,7 +56,8 @@ Scheduling: `app.js` keeps at most one job in flight. Slider moves while a job r
 - `view.setModel(m, mesh?)` – show a model; meshes on the main thread if `mesh` is not given.
 - `view.setLayer(n)` – show layers 1..n (draw range + cap; no re-mesh).
 - `view.frame()` – put the camera in front of the build. `view.resetFraming()` – re-frame on the next model (new photo).
-- `view.capture({ width, height, fps, seconds, path: 'swing'|'reveal', onFrame })` – renders a camera path at a fixed size, frame by frame, then restores the view. `onFrame(canvas, i, n)` is awaited after each render (draw it, make a `VideoFrame`, etc.); without it, returns an array of `ImageBitmap`.
+- `view.capture({ width, height, fps, seconds, path, background?, onFrame })` – renders a camera path at a fixed size, frame by frame, on its own hidden canvas (the live view just freezes), then restores the user's layer. `path(k, i, n) -> { angle, layer, zoom? }` gives the camera angle in radians from straight-on front, the share of layers shown (0..1, 0 = none) and an optional zoom (>1 = closer) per frame, `k = i/(n-1)`. `background` (CSS color) replaces the sky for this capture only. `onFrame(canvas, i, n)` is awaited after each render (draw it, make a `VideoFrame`, etc.; read the canvas before your first `await`).
+- `view.hold(async fn)` – freezes the build while `fn` runs (several captures in a row): `setModel`/`setLayer` calls meanwhile are kept and applied when the last hold ends. `capture` holds on its own.
 - `view.stream(fps)` – `canvas.captureStream(fps)` of the live view.
 - `view.onFrame(fn)` – called after every live render with the canvas; returns an unsubscribe function.
 - `view.renderer` – the `THREE.WebGLRenderer` (`view.renderer.domElement` is the canvas).
