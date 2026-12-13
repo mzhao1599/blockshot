@@ -8,6 +8,7 @@ import * as gallery from './gallery.js'; // W6: prebaked examples
 import { mountGuide } from './guide.js'; // w12-guide hook
 import { mountShare } from './share.js';
 import * as cutout from './cutout.js'; // w3-likeness
+import { mountMuseum } from './museum.js'; // w11-museum
 
 const $ = id => document.getElementById(id);
 const S = { img: null, url: null, depth: null, m: null, layer: Infinity, busy: 0 };
@@ -143,6 +144,7 @@ async function useImage(src) {
   }
   if (S.url && S.url.startsWith('blob:') && S.url !== src) URL.revokeObjectURL(S.url);
   S.img = img; S.url = src; S.depth = null; S.cut = null; view.resetFraming(); showCut(); // w3-likeness: cut reset
+  S.title = null; // w11-museum: own photo, the museum sign gets a default title
   validFrom = jobs + 1; // results for the old photo are dropped
   $('thumb').src = src; strip.select(null);
   status('Flat preview ready. Adding depth…');
@@ -186,6 +188,16 @@ mountGuide({
     let url = null;
     await view.capture({ width: 900, height: 675, fps: 1, seconds: 1, path: () => ({ angle: 0.45, layer: 1 }), onFrame: c => { url = c.toDataURL('image/jpeg', 0.88); } });
     return url;
+  },
+});
+// ---------- w11-museum hook: "Add to my museum" + museum downloads (all logic lives in museum.js) ----------
+mountMuseum({
+  slot: $('slot-export'), getModel: () => S.m, getTitle: () => S.title,
+  getThumb: () => { // small photo of what was built (the cut-out subject when on), kept as a data URL
+    const src = source(), w = src.naturalWidth || src.width, h = src.naturalHeight || src.height, k = 152 / Math.max(w, h);
+    const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/webp', 0.8);
   },
 });
 // ---------- share (share.js owns #slot-share) ----------
@@ -316,6 +328,7 @@ async function showExample(item) {
     $('w').value = s.w; $('d').value = s.d; $('c').value = s.c; $('t').value = s.t; $('solid').checked = s.solid; labels();
     if (S.url && S.url.startsWith('blob:')) URL.revokeObjectURL(S.url);
     S.img = img; S.url = url; S.depth = { ...depth, ver: mine }; view.resetFraming();
+    S.title = item.title; // w11-museum: sign title
     validFrom = jobs + 1;
     $('thumb').src = url;
     status(`Example: ${item.title}. Drag to spin it, or try your own photo.`); prog(0);
