@@ -11,7 +11,7 @@ packs = re.findall(r'Pack Stack - \[\d+\] (.*?) \(id', log)
 lines = log.splitlines()
 # console /testforblock on the palette row: a wrong block, a wrong state or an id the game doesn't know
 tfb = [l for l in lines if re.search(r'The block at .* \(expected: (?!Barrier\))|did not match the expected|Syntax error|nknown block', l)]
-names = re.findall(r'The block at (-?\d+),-?\d+,-?\d+ is (.*?) \(expected: Barrier\)', log)  # what really sits there
+names = re.findall(r'The block at \S+ is (.*?) \(expected: Barrier\)', log)  # what really sits there
 errs = [l for l in lines if re.search(r'\b(ERROR|WARN)\b', l) and not re.search(
     r'No targets matched|[Tt]elemetry|did not match|The block at|Block State|Content logging', l)]
 
@@ -29,10 +29,9 @@ if 'palette' in cases:
     pal = json.load(open(f'{W}/exports/palette.json'))
     print(f'palette row: {len(names)} of {len(pal["vox"])} blocks named by the game (full list in {W}/palette-names.txt)')
     with open(f'{W}/palette-names.txt', 'w') as f:
-        for (x, name), v in zip(names, pal['vox']): f.write(f'{v[3]}\t{v[4]}\t{name}\n')
-if tfb:
-    allpass = False; print(f'palette /testforblock mismatches ({len(tfb)}):'); [print('  ', t[:200]) for t in tfb[:40]]
-if errs:
-    allpass = False; print('server errors/warnings:'); [print('  ', e[:200]) for e in errs[:20]]
+        for name, v in zip(names, pal['vox']): f.write(f'{v[3]}\t{v[4]}\t{name}\n')
+for title, rows in ((f'palette /testforblock mismatches ({len(tfb)}):', tfb[:40]), ('server errors/warnings:', errs[:20])):
+    if rows: allpass = False; print(title)
+    for r in rows: print('  ', r[:200])
 print('GAME PASS' if allpass else 'GAME FAIL')
 sys.exit(0 if allpass else 1)

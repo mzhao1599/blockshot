@@ -7,7 +7,7 @@
 # The palette case (one of every palette block) is also checked with console /testforblock, so a wrong id shows
 # up by name in the log.
 # usage: python game_bedrock_cmds.py <exports dir> <check pack dir> <case>... > cmds.txt ; prints "EXPECT <case> <spot> <n>" to stderr
-import json, os, sys
+import json, os, shutil, sys
 
 GAP, Y = 2, -60  # Bedrock superflat: grass top at -61, feet at -60
 # facing: forward (x,z), right (x,z), yaw
@@ -39,7 +39,7 @@ for ci, case in enumerate(cases):
     area, prep, place, check = [], [], [], []
     if case in MCS:
         os.makedirs(f'{pack}/structures/bscheck', exist_ok=True)
-        open(f'{pack}/structures/bscheck/{case}.mcstructure', 'wb').write(open(f'{d}/{case}.mcstructure', 'rb').read())
+        shutil.copyfile(f'{d}/{case}.mcstructure', f'{pack}/structures/bscheck/{case}.mcstructure')
     for si, spot in enumerate(SPOTS):
         if spot == 'mcs' and case not in MCS: continue
         X, Z = si * 300, ci * 300

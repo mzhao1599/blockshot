@@ -1,11 +1,10 @@
 // Writes the no-mod game exports for several test models plus the expected voxels (by block id) for check_game.py.
 // usage: node test/make-game.mjs <outdir>
-import { BLOCKS } from '../core.js';
+import { BLOCKS, matchBlocks, voxelize } from '../core.js';
 import { exportDatapack, datapackInfo } from '../export-java.js';
 import { exportMcpack, exportMcstructure } from '../export-bedrock.js';
 import { javaName, bedrockName, buildSlug } from '../export-common.js';
 import { writeFileSync, mkdirSync, readFileSync } from 'fs';
-import { matchBlocks, voxelize } from '../core.js';
 
 const out = process.argv[2];
 let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
